@@ -1,54 +1,72 @@
 import { useState, useEffect } from 'react';
-import { 
-  Wrench, 
-  Save, 
-  ShieldAlert, 
-  Clock, 
-  CheckCircle2, 
-  Eye, 
-  RefreshCw,
+import {
+  Wrench,
+  Save,
+  ShieldAlert,
+  Clock,
+  CheckCircle2,
+  Eye,
   Power
 } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useMaintenanceMode, useSaveMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import type { MaintenanceConfig } from '@/hooks/useMaintenanceMode';
 import { useAuthStore } from '@/store/authStore';
-import { broadcastForceReload } from '@/hooks/useAppRealtime';
 import { showConfirmDialog, showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import MaintenanceScreen from '@/components/common/MaintenanceScreen';
+
+const maintenanceSchema = z.object({
+  title: z.string().trim().min(1, 'กรุณาระบุหัวข้อการปิดปรับปรุง'),
+  message: z.string().trim().min(1, 'กรุณาระบุข้อความแจ้งเตือน'),
+  estimated_end: z.string().optional(),
+});
+
+type MaintenanceFormValues = z.infer<typeof maintenanceSchema>;
 
 export default function MaintenanceSettings() {
   const { user } = useAuthStore();
   const { data: maintenance, isLoading } = useMaintenanceMode();
   const saveMutation = useSaveMaintenanceMode();
-
-  const [enabled, setEnabled] = useState(false);
-  const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
-  const [estimatedEnd, setEstimatedEnd] = useState('');
   const [showPreview, setShowPreview] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    getValues,
+    formState: { errors },
+  } = useForm<MaintenanceFormValues>({
+    resolver: zodResolver(maintenanceSchema),
+    defaultValues: {
+      title: 'ระบบกำลังอยู่ระหว่างการพัฒนาและปรับปรุง',
+      message: 'หน่วยงานแพทย์กำลังดำเนินการอัปเดตระบบ เพื่อเพิ่มประสิทธิภาพและความปลอดภัย กรุณากลับมาใช้งานใหม่อีกครั้งในภายหลัง',
+      estimated_end: '',
+    },
+  });
 
   useEffect(() => {
     if (maintenance) {
-      setEnabled(maintenance.enabled);
-      setTitle(maintenance.title || 'ระบบกำลังอยู่ระหว่างการพัฒนาและปรับปรุง');
-      setMessage(maintenance.message || 'หน่วยงานแพทย์กำลังดำเนินการอัปเดตระบบ เพื่อเพิ่มประสิทธิภาพและความปลอดภัย กรุณากลับมาใช้งานใหม่อีกครั้งในภายหลัง');
-      setEstimatedEnd(maintenance.estimated_end || '');
+      reset({
+        title: maintenance.title || 'ระบบกำลังอยู่ระหว่างการพัฒนาและปรับปรุง',
+        message: maintenance.message || 'หน่วยงานแพทย์กำลังดำเนินการอัปเดตระบบ เพื่อเพิ่มประสิทธิภาพและความปลอดภัย กรุณากลับมาใช้งานใหม่อีกครั้งในภายหลัง',
+        estimated_end: maintenance.estimated_end || '',
+      });
     }
-  }, [maintenance]);
+  }, [maintenance, reset]);
 
-  const handleSave = async (newEnabledState?: boolean) => {
-    const isEnabling = newEnabledState !== undefined ? newEnabledState : enabled;
-    
-    if (isEnabling && !title.trim()) {
-      showErrorAlert('ข้อมูลไม่ครบ', 'กรุณาระบุหัวข้อการปิดปรับปรุง');
-      return;
-    }
+  const title = watch('title');
+  const message = watch('message');
+  const estimatedEnd = watch('estimated_end') || '';
 
+  const submitMaintenance = async (values: MaintenanceFormValues, isEnabling: boolean) => {
     const actionText = isEnabling ? 'เปิดใช้งานโหมดปิดปรับปรุงระบบ' : 'ปิดโหมดปรับปรุงและเปิดระบบตามปกติ';
     const result = await showConfirmDialog({
       title: `${actionText}?`,
-      text: isEnabling 
-        ? 'เมื่อเปิดใช้งาน บุคลากรทั่วไปจะไม่สามารถเข้าสู่ระบบหรือใช้งานหน้าเว็บได้ (ผู้ดูแลระบบยังคงใช้งานได้ตามปกติ)' 
+      text: isEnabling
+        ? 'เมื่อเปิดใช้งาน บุคลากรทั่วไปจะไม่สามารถเข้าสู่ระบบหรือใช้งานหน้าเว็บได้ (ผู้ดูแลระบบยังคงใช้งานได้ตามปกติ)'
         : 'เมื่อปิด บุคลากรทุกคนจะสามารถเข้าใช้งานระบบได้ตามปกติทันที',
       icon: isEnabling ? 'warning' : 'question',
       confirmButtonText: isEnabling ? 'ยืนยันเปิดโหมดปรับปรุง' : 'เปิดระบบตามปกติ',
@@ -58,9 +76,9 @@ export default function MaintenanceSettings() {
     if (result.isConfirmed) {
       const config: MaintenanceConfig = {
         enabled: isEnabling,
-        title: title.trim(),
-        message: message.trim(),
-        estimated_end: estimatedEnd.trim(),
+        title: values.title.trim(),
+        message: values.message.trim(),
+        estimated_end: (values.estimated_end || '').trim(),
         updated_by: user?.ic_name || 'ผู้ดูแลระบบ',
         updated_at: new Date().toISOString()
       };
@@ -68,9 +86,9 @@ export default function MaintenanceSettings() {
       saveMutation.mutate(config, {
         onSuccess: () => {
           showSuccessAlert(
-            'บันทึกสำเร็จ!', 
-            isEnabling 
-              ? 'ระบบเข้าสู่โหมดปิดปรับปรุงแล้ว และส่งคำสั่งรีโหลดไปยังผู้ใช้ทั่วไปเรียบร้อยแล้ว' 
+            'บันทึกสำเร็จ!',
+            isEnabling
+              ? 'ระบบเข้าสู่โหมดปิดปรับปรุงแล้ว และซิงค์สถานะผ่าน Realtime เรียบร้อยแล้ว'
               : 'เปิดระบบให้ใช้งานตามปกติเรียบร้อยแล้ว'
           );
         },
@@ -81,19 +99,13 @@ export default function MaintenanceSettings() {
     }
   };
 
-  const handleForceReload = async () => {
-    const result = await showConfirmDialog({
-      title: 'บังคับรีเฟรชผู้ใช้ทุกคน?',
-      text: 'คำสั่งนี้จะส่งสัญญาณ Realtime ให้หน้าต่างเบราว์เซอร์ของผู้ใช้ทุกคนที่เปิดเว็บอยู่รีโหลดทันที',
-      icon: 'warning',
-      confirmButtonText: 'ยืนยันส่งสัญญาณ',
-      confirmButtonColor: '#ef4444'
-    });
-
-    if (result.isConfirmed) {
-      broadcastForceReload();
-      showSuccessAlert('ส่งคำสั่งเรียบร้อย', 'ส่งคำสั่งรีโหลดหน้าต่างไปยังผู้ใช้งานทุกคนแล้ว');
+  const handleTogglePower = () => {
+    const values = getValues();
+    if (!maintenance?.enabled && !values.title.trim()) {
+      showErrorAlert('ข้อมูลไม่ครบ', 'กรุณาระบุหัวข้อการปิดปรับปรุง');
+      return;
     }
+    void submitMaintenance(values, !maintenance?.enabled);
   };
 
   const previewConfig: MaintenanceConfig = {
@@ -116,15 +128,15 @@ export default function MaintenanceSettings() {
     <div className="flex flex-col gap-6 max-w-3xl">
       {/* Top Status Card */}
       <div className={`p-4 sm:p-5 rounded-xl border transition-all ${
-        maintenance?.enabled 
-          ? 'bg-amber-50/70 border-amber-200/90' 
+        maintenance?.enabled
+          ? 'bg-amber-50/70 border-amber-200/90'
           : 'bg-emerald-50/60 border-emerald-200/80'
       }`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              maintenance?.enabled 
-                ? 'bg-amber-100 text-amber-700' 
+              maintenance?.enabled
+                ? 'bg-amber-100 text-amber-700'
                 : 'bg-emerald-100 text-emerald-700'
             }`}>
               {maintenance?.enabled ? <Wrench size={20} className="animate-spin" /> : <CheckCircle2 size={20} />}
@@ -133,27 +145,28 @@ export default function MaintenanceSettings() {
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-900 m-0">สถานะโหมดปรับปรุงและพัฒนาระบบ</h3>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                  maintenance?.enabled 
-                    ? 'bg-amber-500 text-white shadow-2xs' 
+                  maintenance?.enabled
+                    ? 'bg-amber-500 text-white shadow-2xs'
                     : 'bg-emerald-600 text-white shadow-2xs'
                 }`}>
                   {maintenance?.enabled ? 'เปิดใช้งานอยู่ (Under Maintenance)' : 'ปิดใช้งาน (Normal Operation)'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 m-0 mt-0.5">
-                {maintenance?.enabled 
-                  ? 'ผู้ใช้งานทั่วไปไม่สามารถเข้าสู่ระบบได้ จะเห็นหน้าแจ้งเตือนปิดปรับปรุง (Admin ยังคงเข้าใช้งานได้)' 
+                {maintenance?.enabled
+                  ? 'ผู้ใช้งานทั่วไปไม่สามารถเข้าสู่ระบบได้ จะเห็นหน้าแจ้งเตือนปิดปรับปรุง (Admin ยังคงเข้าใช้งานได้)'
                   : 'ระบบเปิดให้บุคลากรทุกคนเข้าใช้งานและลงชื่อเข้าเวรได้ตามปกติ'}
               </p>
             </div>
           </div>
 
           <button
-            onClick={() => handleSave(!maintenance?.enabled)}
+            type="button"
+            onClick={handleTogglePower}
             disabled={saveMutation.isPending}
             className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer border-none transition-all shadow-sm shrink-0 text-white ${
-              maintenance?.enabled 
-                ? 'bg-emerald-600 hover:bg-emerald-700' 
+              maintenance?.enabled
+                ? 'bg-emerald-600 hover:bg-emerald-700'
                 : 'bg-amber-600 hover:bg-amber-700'
             } disabled:opacity-50`}
           >
@@ -164,7 +177,10 @@ export default function MaintenanceSettings() {
       </div>
 
       {/* Settings Form */}
-      <div className="bg-white rounded-xl border border-slate-200/90 p-5 flex flex-col gap-4 shadow-2xs">
+      <form
+        onSubmit={handleSubmit((vals) => submitMaintenance(vals, Boolean(maintenance?.enabled)))}
+        className="bg-white rounded-xl border border-slate-200/90 p-5 flex flex-col gap-4 shadow-2xs"
+      >
         <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
           <div>
             <h4 className="text-sm font-bold text-slate-900 m-0">ข้อความและรายละเอียดที่แสดงให้ผู้ใช้เห็น</h4>
@@ -189,24 +205,28 @@ export default function MaintenanceSettings() {
             </label>
             <input
               type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              {...register('title')}
               placeholder="เช่น ระบบกำลังอยู่ระหว่างการพัฒนาและปรับปรุง"
               className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 font-medium"
             />
+            {errors.title && (
+              <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.title.message}</span>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              ข้อความแจ้งเตือนและชี้แจง (Message)
+              ข้อความแจ้งเตือนและชี้แจง (Message) <span className="text-rose-500">*</span>
             </label>
             <textarea
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              {...register('message')}
               rows={3}
               placeholder="เช่น หน่วยงานแพทย์กำลังดำเนินการอัปเดตระบบ เพื่อเพิ่มประสิทธิภาพและความปลอดภัย กรุณากลับมาใช้งานใหม่อีกครั้งในภายหลัง"
               className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 resize-none font-medium"
             />
+            {errors.message && (
+              <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.message.message}</span>
+            )}
           </div>
 
           <div>
@@ -217,8 +237,7 @@ export default function MaintenanceSettings() {
               <Clock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
-                value={estimatedEnd}
-                onChange={(e) => setEstimatedEnd(e.target.value)}
+                {...register('estimated_end')}
                 placeholder="เช่น 18:30 น. หรือ วันนี้ เวลา 20:00 น."
                 className="w-full !pl-9 pr-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 font-medium"
               />
@@ -227,20 +246,9 @@ export default function MaintenanceSettings() {
         </div>
 
         {/* Buttons Row */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100">
+        <div className="flex items-center justify-end pt-3 border-t border-slate-100">
           <button
-            type="button"
-            onClick={handleForceReload}
-            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold cursor-pointer transition-colors"
-            title="สั่งให้หน้าเว็บของผู้ใช้ทุกคนรีโหลดทันที"
-          >
-            <RefreshCw size={13} />
-            <span>บังคับรีเฟรชผู้ใช้ทุกคน (Force Reload)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSave()}
+            type="submit"
             disabled={saveMutation.isPending}
             className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-5 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold cursor-pointer border-none transition-all shadow-sm disabled:opacity-50"
           >
@@ -248,7 +256,7 @@ export default function MaintenanceSettings() {
             <span>{saveMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าข้อความ'}</span>
           </button>
         </div>
-      </div>
+      </form>
 
       {/* Info Advice Banner */}
       <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-600 space-y-1.5">
@@ -266,13 +274,14 @@ export default function MaintenanceSettings() {
 
       {/* Fullscreen Preview Modal */}
       {showPreview && (
-        <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex flex-col">
+        <div role="dialog" aria-modal="true" aria-label="ตัวอย่างหน้าจอโหมดปรับปรุง" className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex flex-col overscroll-contain">
           <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between shrink-0">
             <span className="text-xs font-bold flex items-center gap-2">
               <Eye size={15} className="text-amber-400" />
               ตัวอย่างหน้าจอที่ผู้ใช้งานทั่วไปจะเห็น (Preview Mode)
             </span>
             <button
+              type="button"
               onClick={() => setShowPreview(false)}
               className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-xs rounded-md border-none cursor-pointer font-semibold transition-colors"
             >

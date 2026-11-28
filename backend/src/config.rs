@@ -24,7 +24,8 @@ fn var(names: &[&str]) -> Option<String> {
 
 impl Config {
     pub fn from_env() -> Self {
-        // backend/.env first, then the shared frontend .env (never overrides).
+        // Load backend/.env first (works from repo root or backend/), then shared root .env (never overrides).
+        let _ = dotenvy::from_path("backend/.env");
         let _ = dotenvy::dotenv();
         let _ = dotenvy::from_path("../.env");
 
@@ -41,10 +42,18 @@ impl Config {
                 warn!("SUPABASE_ANON_KEY not found in env, using default");
                 "sb_publishable_V6ZWzZMSbrnN9ZCP_bEoYA_yaXC07B-".to_string()
             });
-        let db_key = var(&["SUPABASE_SERVICE_ROLE_KEY"]).unwrap_or_else(|| {
-            warn!("SUPABASE_SERVICE_ROLE_KEY is not set: using the anon key, so database rules (RLS) still decide what is allowed");
-            anon_key.clone()
-        });
+        let require_service_role = var(&["REQUIRE_SERVICE_ROLE"])
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+        let db_key = match var(&["SUPABASE_SERVICE_ROLE_KEY"]) {
+            Some(key) => key,
+            None if require_service_role => {
+                panic!("SUPABASE_SERVICE_ROLE_KEY is required when REQUIRE_SERVICE_ROLE=true");
+            }
+            None => {
+                warn!("SUPABASE_SERVICE_ROLE_KEY is not set: using the anon key, so database rules (RLS) still decide what is allowed");
+                anon_key.clone()
+            }
+        };
 
         Self {
             port: var(&["PORT"]).and_then(|p| p.parse().ok()).unwrap_or(3001),

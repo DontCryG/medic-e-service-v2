@@ -259,10 +259,7 @@ export function useAppConfig() {
       const { data, error } = await supabase
         .from('system_settings')
         .select('*');
-      if (error) {
-        console.error('Error fetching system_settings:', error);
-        return [];
-      }
+      if (error) throw error;
       return data || [];
     },
     staleTime: 30 * 1000,

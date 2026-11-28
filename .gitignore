@@ -24,8 +24,14 @@ dist-ssr
 *.sw?
 testsprite_tests/
 backend/target/
+.env
+.env.*
+!.env.example
 backend/.env
 .mcp.json
+graphify-out/
+*.tar.gz
 
-# Local Backups
+# Local Backups & Supabase CLI temp
 .backup_*
+supabase/.temp/

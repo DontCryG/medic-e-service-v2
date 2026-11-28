@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { X, ShieldAlert, UserCog } from 'lucide-react';
 import { getInitial } from '../utils/personnelUtils';
 import SmartSelect from '../../../components/common/SmartSelect';
-import { supabase } from '@/lib/supabase';
-import toast from 'react-hot-toast';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { api } from '@/lib/api';
+import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
@@ -29,6 +30,7 @@ export default function EditPersonnelModal({
 }) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeKey(onClose);
 
   const { control, handleSubmit, watch } = useForm<EditFormValues>({
     resolver: zodResolver(editSchema),
@@ -43,26 +45,25 @@ export default function EditPersonnelModal({
   const onSubmit = async (data: EditFormValues) => {
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({ role: data.role, position_id: data.position_id || null })
-        .eq('discord_id', user.discord_id);
+      await api.admin.updateUser({
+        target_discord_id: user.discord_id,
+        role: data.role,
+        position_id: data.position_id || null,
+      });
 
-      if (error) throw error;
-      
-      toast.success('บันทึกข้อมูลบุคลากรสำเร็จ');
+      showToastSuccess('บันทึกข้อมูลบุคลากรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['users'] });
       onSuccess();
     } catch (error: any) {
-      toast.error('เกิดข้อผิดพลาด: ' + error.message);
+      showToastError('เกิดข้อผิดพลาด: ' + error.message);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" onClick={e => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label="แก้ไขข้อมูลบุคลากร" className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-2">
@@ -73,6 +74,7 @@ export default function EditPersonnelModal({
           </div>
           <button 
             type="button" 
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer border-none bg-transparent" 
             onClick={onClose}
           >
@@ -108,8 +110,12 @@ export default function EditPersonnelModal({
                   value={field.value}
                   onChange={field.onChange}
                   options={[
-                    { value: 'user', label: 'User (ประชาชนทั่วไป/ผู้ดูแลระบบย่อย)' },
+                    { value: 'user', label: 'User (บุคคลทั่วไป / รออนุมัติ)' },
                     { value: 'medic', label: 'Medic (เจ้าหน้าที่แพทย์)' },
+                    { value: 'management', label: 'Management (ฝ่ายบริหาร)' },
+                    { value: 'co-director', label: 'Co-Director (ผู้ช่วยผู้อำนวยการ)' },
+                    { value: 'deputy_director', label: 'Deputy Director (รองผู้อำนวยการ)' },
+                    { value: 'director', label: 'Director (ผู้อำนวยการ)' },
                     { value: 'admin', label: 'Admin (ผู้ดูแลระบบ)' },
                     { value: 'resigned', label: 'Resigned (ลาออก/พ้นสภาพ)' }
                   ]}

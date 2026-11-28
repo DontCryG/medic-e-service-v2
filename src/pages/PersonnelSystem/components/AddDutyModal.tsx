@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { X, CalendarPlus, Clock } from 'lucide-react';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
-import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/authStore';
-import toast from 'react-hot-toast';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
+import { api } from '@/lib/api';
+import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
@@ -33,8 +33,8 @@ export default function AddDutyModal({
   onSuccess: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuthStore();
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeKey(onClose);
 
   const { control, handleSubmit, watch, formState: { errors } } = useForm<DutyFormValues>({
     resolver: zodResolver(dutySchema),
@@ -64,41 +64,34 @@ export default function AddDutyModal({
 
   const onSubmit = async (data: DutyFormValues) => {
     if (!duration || (duration.hours === 0 && duration.minutes === 0)) {
-      toast.error('ไม่สามารถเพิ่มเวรที่ไม่มีระยะเวลาทำงานได้');
+      showToastError('ไม่สามารถเพิ่มเวรที่ไม่มีระยะเวลาทำงานได้');
       return;
     }
     
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('duty_logs')
-        .insert({
-          discord_id: user.discord_id,
-          status: 'completed',
-          total_break_minutes: 0,
-          total_duty_minutes: duration.hours * 60 + duration.minutes,
-          clock_in: data.clock_in.toISOString(),
-          clock_out: data.clock_out.toISOString(),
-          duty_type: data.duty_type || 'manual_add',
-          granted_by: currentUser?.discord_id || null
-        });
+      await api.duty.adminAdd({
+        discord_id: user.discord_id,
+        clock_in: data.clock_in.toISOString(),
+        clock_out: data.clock_out.toISOString(),
+        total_break_minutes: 0,
+        duty_type: data.duty_type || 'manual_add',
+      });
 
-      if (error) throw error;
-      
-      toast.success('เพิ่มเวรย้อนหลังสำเร็จ');
+      showToastSuccess('เพิ่มเวรย้อนหลังสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['duty'] });
       queryClient.invalidateQueries({ queryKey: ['salary'] });
       onSuccess();
     } catch (error: any) {
-      toast.error('เกิดข้อผิดพลาด: ' + error.message);
+      showToastError('เกิดข้อผิดพลาด: ' + error.message);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" onClick={e => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label="เพิ่มเวรย้อนหลัง" className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-2">
@@ -109,6 +102,7 @@ export default function AddDutyModal({
           </div>
           <button 
             type="button" 
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer border-none bg-transparent" 
             onClick={onClose}
           >

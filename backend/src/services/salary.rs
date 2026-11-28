@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
-use chrono::{DateTime, Datelike, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Db};
+use crate::duty_logic::{bangkok_date_key, parse_bangkok_range, ts, MAX_REPORT_RANGE_DAYS};
 use crate::error::AppError;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -110,6 +111,13 @@ pub async fn calculate_payroll(
     start_date: &str,
     end_date: &str,
 ) -> Result<SalarySummaryResponse, AppError> {
+    let (start_dt, end_dt) = parse_bangkok_range(start_date, end_date, MAX_REPORT_RANGE_DAYS)
+        .map_err(AppError::BadRequest)?;
+    let start_ts = ts(start_dt);
+    let end_ts = ts(end_dt);
+    let start_day = bangkok_date_key(start_dt);
+    let end_day = bangkok_date_key(end_dt);
+
     // 1. Fetch Users with Positions
     let users: Vec<UserRow> = db
         .select_all(
@@ -117,12 +125,13 @@ pub async fn calculate_payroll(
             &[
                 ("select", "discord_id,ic_name,role,positions(name,rank,oc_rate,ic_rate)".into()),
                 ("role", db::not_in("user,resigned")),
+                ("order", "discord_id.asc".into()),
             ],
         )
         .await?;
 
     // 2. Fetch System Settings
-    let settings_rows: Vec<SettingRow> = db.select("system_settings", &[]).await.unwrap_or_default();
+    let settings_rows: Vec<SettingRow> = db.select("system_settings", &[]).await?;
     let mut settings: HashMap<String, f64> = HashMap::new();
     for s in settings_rows {
         if let Some(val_str) = s.value {
@@ -132,58 +141,71 @@ pub async fn calculate_payroll(
         }
     }
 
-    // 3. Fetch Duty Logs
+    // 3. Fetch Completed Duty Logs
     let duty_logs: Vec<DutyLogRow> = db
         .select_all(
             "duty_logs",
             &[
-                ("select", "*".into()),
-                ("clock_in", db::gte(start_date)),
-                ("clock_in", db::lte(end_date)),
+                ("select", "id,discord_id,clock_in,clock_out,total_duty_minutes,duty_type,status".into()),
+                ("status", db::eq("completed")),
+                ("clock_in", db::gte(&start_ts)),
+                ("clock_in", db::lte(&end_ts)),
             ],
         )
         .await?;
 
-    // 4. Fetch Leave Requests (tolerant to schema/formats)
+    // 4. Fetch Overlapping Leave Requests (any leave intersecting [start_day, end_day])
     let leave_logs: Vec<LeaveRow> = db
         .select_all(
             "leave_requests",
             &[
                 ("select", "id,discord_id,start_date,end_date,status".into()),
-                ("start_date", db::gte(start_date)),
-                ("start_date", db::lte(end_date)),
+                ("start_date", db::lte(&end_day)),
+                ("end_date", db::gte(&start_day)),
             ],
         )
-        .await
-        .unwrap_or_default();
+        .await?;
 
     // 5. Fetch Queue Manager Logs
     let qm_logs: Vec<QueueManagerRow> = db
         .select_all(
             "queue_manager_logs",
             &[
-                ("select", "*".into()),
-                ("start_time", db::gte(start_date)),
-                ("start_time", db::lte(end_date)),
+                ("select", "id,discord_id,start_time,duration_minutes".into()),
+                ("start_time", db::gte(&start_ts)),
+                ("start_time", db::lte(&end_ts)),
             ],
         )
         .await?;
 
-    // Group duty logs by discord_id
+    Ok(compute_payroll_summary(&users, &duty_logs, &leave_logs, &qm_logs, &settings))
+}
+
+pub fn compute_payroll_summary(
+    users: &[UserRow],
+    duty_logs: &[DutyLogRow],
+    leave_logs: &[LeaveRow],
+    qm_logs: &[QueueManagerRow],
+    settings: &HashMap<String, f64>,
+) -> SalarySummaryResponse {
+    // Group completed duty logs by discord_id
     let mut user_duty_logs: HashMap<String, Vec<&DutyLogRow>> = HashMap::new();
-    for log in &duty_logs {
+    for log in duty_logs {
+        if log.status.as_deref().unwrap_or("completed") != "completed" {
+            continue;
+        }
         user_duty_logs.entry(log.discord_id.clone()).or_default().push(log);
     }
 
     // Group leave requests by discord_id
     let mut user_leaves: HashMap<String, Vec<&LeaveRow>> = HashMap::new();
-    for l in &leave_logs {
+    for l in leave_logs {
         user_leaves.entry(l.discord_id.clone()).or_default().push(l);
     }
 
     // Group queue manager logs by discord_id
     let mut user_qm_logs: HashMap<String, Vec<&QueueManagerRow>> = HashMap::new();
-    for qm in &qm_logs {
+    for qm in qm_logs {
         user_qm_logs.entry(qm.discord_id.clone()).or_default().push(qm);
     }
 
@@ -198,16 +220,20 @@ pub async fn calculate_payroll(
 
     let mut results: Vec<SalaryResult> = Vec::with_capacity(users.len());
 
-    for user in &users {
+    for user in users {
         let logs = user_duty_logs.get(&user.discord_id).cloned().unwrap_or_default();
 
         let mut total_minutes: i64 = logs.iter().map(|l| l.total_duty_minutes.unwrap_or(0)).sum();
 
-        // 7-day bonus check: worked on >= 7 distinct calendar days and no approved leaves in period
+        // Track days already credited via materialized `queue_manager_bonus` duty_logs rows so we never double-count
+        let mut qm_bonus_days_credited: HashSet<String> = HashSet::new();
         let mut days_worked = HashSet::new();
         for l in &logs {
-            let d = l.clock_in;
-            days_worked.insert(format!("{}-{}-{}", d.year(), d.month(), d.day()));
+            let day_key = bangkok_date_key(l.clock_in);
+            if l.duty_type.as_deref() == Some("queue_manager_bonus") {
+                qm_bonus_days_credited.insert(day_key.clone());
+            }
+            days_worked.insert(day_key);
         }
 
         let has_approved_leave = user_leaves
@@ -219,16 +245,15 @@ pub async fn calculate_payroll(
             total_minutes += bonus_7day_hours * 60;
         }
 
-        // Queue Manager bonus: if >= 120 mins in a calendar day -> +2h
+        // Queue Manager bonus: +2h per Bangkok day reaching >= 120 mins, ONLY if not already credited in duty_logs
         if let Some(user_qm) = user_qm_logs.get(&user.discord_id) {
             let mut qm_daily_mins: HashMap<String, i64> = HashMap::new();
             for qm in user_qm {
-                let d = qm.start_time;
-                let day_key = format!("{}-{}-{}", d.year(), d.month(), d.day());
+                let day_key = bangkok_date_key(qm.start_time);
                 *qm_daily_mins.entry(day_key).or_insert(0) += qm.duration_minutes.unwrap_or(0);
             }
-            for mins in qm_daily_mins.values() {
-                if *mins >= qm_min_mins {
+            for (day_key, mins) in qm_daily_mins {
+                if mins >= qm_min_mins && !qm_bonus_days_credited.contains(&day_key) {
                     total_minutes += qm_bonus_hours * 60;
                 }
             }
@@ -355,12 +380,99 @@ pub async fn calculate_payroll(
     let total_oc_money: i64 = results.iter().map(|r| r.oc_money).sum();
     let total_doctors = results.len();
 
-    Ok(SalarySummaryResponse {
+    SalarySummaryResponse {
         results,
         total_budget,
         total_duty_hours,
         total_oc_money,
         active_doctors: active_users_count,
         total_doctors,
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_user() -> UserRow {
+        UserRow {
+            discord_id: "111111111111111111".into(),
+            ic_name: Some("Dr. Test".into()),
+            role: Some("medic".into()),
+            positions: Some(PositionInfo {
+                name: Some("แพทย์ทั่วไป".into()),
+                rank: Some(4),
+                ic_rate: Some(55_000),
+                oc_rate: Some(10),
+            }),
+        }
+    }
+
+    #[test]
+    fn payroll_does_not_double_count_queue_manager_bonus() {
+        let users = vec![sample_user()];
+        let duty_logs = vec![
+            DutyLogRow {
+                id: "1".into(),
+                discord_id: "111111111111111111".into(),
+                clock_in: "2026-11-23T05:00:00Z".parse().unwrap(),
+                clock_out: Some("2026-11-23T07:00:00Z".parse().unwrap()),
+                total_duty_minutes: Some(120),
+                duty_type: Some("normal".into()),
+                status: Some("completed".into()),
+            },
+            DutyLogRow {
+                id: "2".into(),
+                discord_id: "111111111111111111".into(),
+                clock_in: "2026-11-23T07:00:00Z".parse().unwrap(),
+                clock_out: Some("2026-11-23T09:00:00Z".parse().unwrap()),
+                total_duty_minutes: Some(120),
+                duty_type: Some("queue_manager_bonus".into()),
+                status: Some("completed".into()),
+            },
+        ];
+        let qm_logs = vec![QueueManagerRow {
+            id: "q1".into(),
+            discord_id: "111111111111111111".into(),
+            start_time: "2026-11-23T05:00:00Z".parse().unwrap(),
+            duration_minutes: Some(120),
+        }];
+
+        let summary = compute_payroll_summary(&users, &duty_logs, &[], &qm_logs, &HashMap::new());
+        // 120m normal + 120m bonus = 240m (4h), NOT 360m (6h)
+        assert_eq!(summary.results[0].total_minutes, 240);
+        assert_eq!(summary.results[0].total_hours, 4.0);
+    }
+
+    #[test]
+    fn payroll_uses_bangkok_calendar_days_and_ignores_non_completed_logs() {
+        let users = vec![sample_user()];
+        // 6 distinct Bangkok days + a duplicate Bangkok day (2026-11-27T18:00Z = Nov 28 01:00 BKK and 2026-11-28T13:00Z = Nov 28 20:00 BKK)
+        // plus 1 non-completed on_duty log on a 7th day that must be ignored
+        let duty_logs = vec![
+            ("d1", "2026-11-22T05:00:00Z", "completed", 60),
+            ("d2", "2026-11-23T05:00:00Z", "completed", 60),
+            ("d3", "2026-11-24T05:00:00Z", "completed", 60),
+            ("d4", "2026-11-25T05:00:00Z", "completed", 60),
+            ("d5", "2026-11-26T05:00:00Z", "completed", 60),
+            ("d6a", "2026-11-27T18:00:00Z", "completed", 60), // Nov 28 01:00 BKK
+            ("d6b", "2026-11-28T13:00:00Z", "completed", 60), // Nov 28 20:00 BKK (same Thai day!)
+            ("d7_open", "2026-11-29T05:00:00Z", "on_duty", 0), // must be ignored!
+        ]
+        .into_iter()
+        .map(|(id, ts, status, mins)| DutyLogRow {
+            id: id.into(),
+            discord_id: "111111111111111111".into(),
+            clock_in: ts.parse().unwrap(),
+            clock_out: None,
+            total_duty_minutes: Some(mins),
+            duty_type: Some("normal".into()),
+            status: Some(status.into()),
+        })
+        .collect::<Vec<_>>();
+
+        let summary = compute_payroll_summary(&users, &duty_logs, &[], &[], &HashMap::new());
+        // Only 6 distinct Bangkok completed days -> NO 7-day (+180m) bonus; total = 7 * 60 = 420m
+        assert_eq!(summary.results[0].total_minutes, 420);
+    }
 }

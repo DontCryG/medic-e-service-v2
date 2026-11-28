@@ -1,14 +1,11 @@
 use std::sync::Arc;
 use axum::extract::{Query, State};
-use axum::Json;
 use serde::Deserialize;
 
 use crate::auth::AuthUser;
-use crate::error::{ok_with, ApiResponse, AppError};
+use crate::error::{ok_with, ApiResult, AppError};
 use crate::services::audit::{list_audit_logs, AuditLogRow};
 use crate::state::AppState;
-
-type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
 
 #[derive(Deserialize)]
 pub struct AuditQuery {

@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001').replace(/\/+$/, '');
 
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -50,6 +50,52 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
 }
 
 export const api = {
+  profile: {
+    register: async (payload: { ic_name: string; ic_phone: string; avatar_url?: string | null }) => {
+      return request('/api/profile/register', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    update: async (payload: { ic_name: string; ic_phone: string; avatar_url?: string | null }) => {
+      return request('/api/profile/update', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    syncAvatar: async (avatarUrl: string) => {
+      return request('/api/profile/sync-avatar', {
+        method: 'POST',
+        body: JSON.stringify({ avatar_url: avatarUrl }),
+      });
+    },
+  },
+
+  notifications: {
+    markRead: async (id: string) => {
+      return request('/api/notifications/mark-read', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+    },
+    markAllRead: async () => {
+      return request('/api/notifications/mark-all-read', {
+        method: 'POST',
+      });
+    },
+    delete: async (id: string) => {
+      return request('/api/notifications/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+    },
+    deleteAll: async () => {
+      return request('/api/notifications/delete-all', {
+        method: 'POST',
+      });
+    },
+  },
+
   duty: {
     clockIn: async (targetDiscordId?: string) => {
       return request('/api/duty/clock-in', {
@@ -71,6 +117,41 @@ export const api = {
         body: JSON.stringify({ target_discord_id: targetDiscordId || null }),
       });
     },
+
+    adminAdd: async (payload: {
+      discord_id: string;
+      clock_in: string;
+      clock_out: string;
+      total_break_minutes?: number;
+      duty_type?: string;
+      notify_title?: string;
+      notify_message?: string;
+    }) => {
+      return request('/api/admin/duty/add', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminUpdate: async (payload: {
+      id: string;
+      clock_in: string;
+      clock_out: string;
+      total_break_minutes?: number;
+      duty_type?: string | null;
+    }) => {
+      return request('/api/admin/duty/update', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminDelete: async (id: string) => {
+      return request('/api/admin/duty/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+    },
   },
 
   queue: {
@@ -90,14 +171,127 @@ export const api = {
         body: JSON.stringify({ target_discord_id: targetDiscordId || null }),
       });
     },
+
+    updateRemark: async (remark: string, targetDiscordId?: string) => {
+      return request('/api/queue/remark', {
+        method: 'POST',
+        body: JSON.stringify({
+          remark,
+          target_discord_id: targetDiscordId || null,
+        }),
+      });
+    },
+
+    addVolunteer: async (name: string) => {
+      return request('/api/queue/volunteers/add', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      });
+    },
+
+    updateVolunteer: async (id: string, status: string | null) => {
+      return request('/api/queue/volunteers/update', {
+        method: 'POST',
+        body: JSON.stringify({ id, status: status || null }),
+      });
+    },
+
+    removeVolunteer: async (id: string) => {
+      return request('/api/queue/volunteers/remove', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      });
+    },
   },
 
   admin: {
+    updateUser: async (payload: { target_discord_id: string; role: string; position_id?: string | null }) => {
+      return request('/api/admin/user/update', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
     deleteUser: async (targetDiscordId: string) => {
       return request('/api/admin/user/delete', {
         method: 'POST',
         body: JSON.stringify({ target_discord_id: targetDiscordId }),
       });
+    },
+
+    positions: {
+      add: async (payload: { name: string; rank: number; oc_rate: number; ic_rate: number }) => {
+        const res = await request('/api/admin/positions/add', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        return res.data;
+      },
+      update: async (payload: { id: string; name: string; rank: number; oc_rate: number; ic_rate: number }) => {
+        const res = await request('/api/admin/positions/update', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        return res.data;
+      },
+      delete: async (id: string) => {
+        return request('/api/admin/positions/delete', {
+          method: 'POST',
+          body: JSON.stringify({ id }),
+        });
+      },
+    },
+
+    settings: {
+      save: async (payload: { key: string; value: string; description: string; type: string }) => {
+        const res = await request('/api/admin/settings/save', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        return res.data;
+      },
+      delete: async (key: string) => {
+        return request('/api/admin/settings/delete', {
+          method: 'POST',
+          body: JSON.stringify({ key }),
+        });
+      },
+    },
+
+    saveMaintenance: async (payload: {
+      enabled: boolean;
+      title: string;
+      message: string;
+      estimated_end?: string;
+    }) => {
+      const res = await request('/api/admin/maintenance/save', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return res.data;
+    },
+
+    groups: {
+      add: async (kind: 'gang' | 'family', name: string) => {
+        const res = await request('/api/admin/groups/add', {
+          method: 'POST',
+          body: JSON.stringify({ kind, name }),
+        });
+        return res.data;
+      },
+      update: async (kind: 'gang' | 'family', id: string, name: string) => {
+        const res = await request('/api/admin/groups/update', {
+          method: 'POST',
+          body: JSON.stringify({ kind, id, name }),
+        });
+        return res.data;
+      },
+      delete: async (kind: 'gang' | 'family', id: string) => {
+        return request('/api/admin/groups/delete', {
+          method: 'POST',
+          body: JSON.stringify({ kind, id }),
+        });
+      },
     },
   },
 

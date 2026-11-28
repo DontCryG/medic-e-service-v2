@@ -10,15 +10,12 @@ import DutyLogEditModal from './SalarySystem/components/DutyLogEditModal';
 import SalaryReportModal from './SalarySystem/components/SalaryReportModal';
 import PayslipModal from './SalarySystem/components/PayslipModal';
 import { useSalaryData } from './SalarySystem/hooks/useSalaryQueries';
-import { useSalaryRealtime } from './SalarySystem/hooks/useSalaryRealtime';
 
 export interface SalarySystemProps {
   profile: any;
 }
 
 export default function SalarySystem({ profile: _profile }: SalarySystemProps) {
-  // Real-time synchronization
-  useSalaryRealtime();
 
   const [startDate, setStartDate] = useState<Date | null>(() => {
     const d = new Date();
@@ -39,7 +36,7 @@ export default function SalarySystem({ profile: _profile }: SalarySystemProps) {
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [payslipUser, setPayslipUser] = useState<any>(null);
 
-  const { data: salaryData, isLoading, error } = useSalaryData(startDate as Date, endDate as Date);
+  const { data: salaryData, isLoading, error } = useSalaryData(startDate, endDate);
 
   const handlePrint = () => {
     setIsReportOpen(true);
@@ -130,29 +127,29 @@ export default function SalarySystem({ profile: _profile }: SalarySystemProps) {
         </div>
       ) : null}
 
-      {dutyLogModalUser && (
+      {dutyLogModalUser && startDate && endDate && (
         <DutyLogEditModal 
           user={dutyLogModalUser}
-          startDate={startDate as Date}
-          endDate={endDate as Date}
+          startDate={startDate}
+          endDate={endDate}
           onClose={() => setDutyLogModalUser(null)}
         />
       )}
 
-      {isReportOpen && salaryData && (
+      {isReportOpen && salaryData && startDate && endDate && (
         <SalaryReportModal 
           data={salaryData}
-          startDate={startDate as Date}
-          endDate={endDate as Date}
+          startDate={startDate}
+          endDate={endDate}
           onClose={() => setIsReportOpen(false)}
         />
       )}
 
-      {payslipUser && (
+      {payslipUser && startDate && endDate && (
         <PayslipModal
           user={payslipUser}
-          startDate={startDate as Date}
-          endDate={endDate as Date}
+          startDate={startDate}
+          endDate={endDate}
           onClose={() => setPayslipUser(null)}
         />
       )}

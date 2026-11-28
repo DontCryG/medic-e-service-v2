@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, 
@@ -13,10 +12,10 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { useUiStore } from '@/store/uiStore';
 import { isAdmin } from '../utils/permissions';
 import { showConfirmDialog } from '@/utils/alert';
 import { supabase } from '../lib/supabase';
-import UserProfileModal from '@/components/common/UserProfileModal';
 
 interface SidebarProps {
   isMobileMenuOpen: boolean;
@@ -27,7 +26,7 @@ interface SidebarProps {
 
 export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed }: SidebarProps) {
   const { user, logout } = useAuthStore();
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const openProfileModal = useUiStore((s) => s.openProfileModal);
 
   const handleLogout = async () => {
     const result = await showConfirmDialog({
@@ -73,17 +72,13 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
         {/* Sleek Minimal Brand Logo Header (h-[60px] to match Main Header) */}
         <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between px-4'} shrink-0 h-[60px] border-b border-slate-100 overflow-hidden`}>
           <div className="flex items-center gap-2.5 min-w-0">
-            <div 
-              className="w-8 h-8 flex items-center justify-center shrink-0 overflow-hidden rounded-lg bg-purple-50/50"
-              style={{ width: '32px', height: '32px', minWidth: '32px', maxWidth: '32px', overflow: 'hidden' }}
-            >
+            <div className="w-8 h-8 min-w-8 max-w-8 flex items-center justify-center shrink-0 overflow-hidden rounded-lg bg-purple-50/50">
               <img 
                 src="/logo.png" 
                 alt="Logo" 
-                width="28"
-                height="28"
-                className="w-7 h-7 object-contain shrink-0" 
-                style={{ width: '28px', height: '28px', maxWidth: '28px', maxHeight: '28px', objectFit: 'contain' }}
+                width={28}
+                height={28}
+                className="w-7 h-7 max-w-7 max-h-7 object-contain shrink-0" 
               />
             </div>
             {!isCollapsed && (
@@ -159,10 +154,11 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
           {/* Bottom Actions */}
           <div className="mt-auto pt-3 border-t border-slate-100 shrink-0">
             <button 
+              type="button"
               className={`w-full flex items-center gap-2.5 px-3 py-2 mx-2.5 my-0.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-purple-700 hover:bg-purple-50 transition-colors cursor-pointer border-none bg-transparent ${
                 isCollapsed ? 'justify-center px-0 mx-2 !w-[calc(100%-1rem)]' : '!w-[calc(100%-1.25rem)]'
               }`}
-              onClick={() => setIsProfileOpen(true)} 
+              onClick={openProfileModal} 
               title="แก้ไขโปรไฟล์ส่วนตัว"
             >
               <UserCog size={17} className={isCollapsed ? '' : 'shrink-0 text-slate-500'} />
@@ -177,6 +173,7 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
             )}
 
             <button 
+              type="button"
               className={`w-full flex items-center gap-2.5 px-3 py-2 mx-2.5 my-0.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer border-none bg-transparent ${
                 isCollapsed ? 'justify-center px-0 mx-2 !w-[calc(100%-1rem)]' : '!w-[calc(100%-1.25rem)]'
               }`}
@@ -189,12 +186,6 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
           </div>
         </nav>
       </aside>
-
-      {/* User Profile Modal */}
-      <UserProfileModal 
-        isOpen={isProfileOpen} 
-        onClose={() => setIsProfileOpen(false)} 
-      />
     </>
   );
 }

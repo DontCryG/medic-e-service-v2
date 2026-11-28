@@ -142,22 +142,24 @@ export default function PositionSettings() {
               <tbody>
                 {isAdding && (
                   <tr className="bg-slate-50 border-b border-slate-200">
-                    <td className="p-3">
+                    <td className="p-3 align-top">
                       <input 
                         type="number"
                         {...register('rank', { valueAsNumber: true })}
                         className={`w-full !p-2.5 rounded-md border ${errors.rank ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                       />
+                      {errors.rank && <span className="text-rose-500 text-xs mt-1 block">{errors.rank.message}</span>}
                     </td>
-                    <td className="p-3">
+                    <td className="p-3 align-top">
                       <input 
                         type="text" 
                         {...register('name')}
                         placeholder="ระบุชื่อตำแหน่ง"
                         className={`w-full !p-2.5 rounded-md border ${errors.name ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                       />
+                      {errors.name && <span className="text-rose-500 text-xs mt-1 block">{errors.name.message}</span>}
                     </td>
-                    <td className="p-3">
+                    <td className="p-3 align-top">
                       <div className="relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">฿</span>
                         <input 
@@ -166,8 +168,9 @@ export default function PositionSettings() {
                           className={`w-full !p-2.5 !pl-8 rounded-md border ${errors.ic_rate ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                         />
                       </div>
+                      {errors.ic_rate && <span className="text-rose-500 text-xs mt-1 block">{errors.ic_rate.message}</span>}
                     </td>
-                    <td className="p-3">
+                    <td className="p-3 align-top">
                       <div className="relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">฿</span>
                         <input 
@@ -176,13 +179,14 @@ export default function PositionSettings() {
                           className={`w-full !p-2.5 !pl-8 rounded-md border ${errors.oc_rate ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                         />
                       </div>
+                      {errors.oc_rate && <span className="text-rose-500 text-xs mt-1 block">{errors.oc_rate.message}</span>}
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right align-top">
                       <div className="flex gap-2 justify-end">
-                        <button type="submit" className="p-2 rounded-md bg-emerald-50 text-emerald-600 border-none hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
+                        <button type="submit" aria-label="บันทึก" className="p-2 rounded-md bg-emerald-50 text-emerald-600 border-none hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
                           <Save size={18} />
                         </button>
-                        <button type="button" onClick={cancelEdit} className="p-2 rounded-md bg-slate-100 text-slate-500 border-none hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
+                        <button type="button" aria-label="ยกเลิก" onClick={cancelEdit} className="p-2 rounded-md bg-slate-100 text-slate-500 border-none hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
                           <X size={18} />
                         </button>
                       </div>
@@ -194,21 +198,23 @@ export default function PositionSettings() {
                   <tr key={pos.id} className="border-b border-slate-100 hover:bg-slate-50/50 transition-colors">
                     {editingId === pos.id ? (
                       <>
-                        <td className="p-3">
+                        <td className="p-3 align-top">
                           <input 
                             type="number"
                             {...register('rank', { valueAsNumber: true })}
                             className={`w-full !p-2.5 rounded-md border ${errors.rank ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                           />
+                          {errors.rank && <span className="text-rose-500 text-xs mt-1 block">{errors.rank.message}</span>}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 align-top">
                           <input 
                             type="text" 
                             {...register('name')}
                             className={`w-full !p-2.5 rounded-md border ${errors.name ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                           />
+                          {errors.name && <span className="text-rose-500 text-xs mt-1 block">{errors.name.message}</span>}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 align-top">
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">฿</span>
                             <input 
@@ -217,8 +223,9 @@ export default function PositionSettings() {
                               className={`w-full !p-2.5 !pl-8 rounded-md border ${errors.ic_rate ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                             />
                           </div>
+                          {errors.ic_rate && <span className="text-rose-500 text-xs mt-1 block">{errors.ic_rate.message}</span>}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 align-top">
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">฿</span>
                             <input 
@@ -227,13 +234,14 @@ export default function PositionSettings() {
                               className={`w-full !p-2.5 !pl-8 rounded-md border ${errors.oc_rate ? 'border-red-400 bg-red-50' : 'border-slate-300'} outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10`}
                             />
                           </div>
+                          {errors.oc_rate && <span className="text-rose-500 text-xs mt-1 block">{errors.oc_rate.message}</span>}
                         </td>
-                        <td className="p-3 text-right">
+                        <td className="p-3 text-right align-top">
                           <div className="flex gap-2 justify-end">
-                            <button type="submit" className="p-2 rounded-md bg-emerald-50 text-emerald-600 border-none hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
+                            <button type="submit" aria-label="บันทึก" className="p-2 rounded-md bg-emerald-50 text-emerald-600 border-none hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
                               <Save size={18} />
                             </button>
-                            <button type="button" onClick={cancelEdit} className="p-2 rounded-md bg-slate-100 text-slate-500 border-none hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
+                            <button type="button" aria-label="ยกเลิก" onClick={cancelEdit} className="p-2 rounded-md bg-slate-100 text-slate-500 border-none hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50" disabled={addMutation.isPending || updateMutation.isPending}>
                               <X size={18} />
                             </button>
                           </div>

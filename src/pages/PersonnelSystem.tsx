@@ -1,20 +1,19 @@
 import { useState, useMemo, lazy, Suspense } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
-import { showConfirmDialog } from '@/utils/alert';
-import toast from 'react-hot-toast';
+import { showConfirmDialog, showToastSuccess, showToastError } from '@/utils/alert';
+import { escapeHtml } from '@/utils/sanitize';
 import { Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 
 import PersonnelTable from './PersonnelSystem/components/PersonnelTable';
+import { isAdmin } from '@/utils/permissions';
 
 const EditPersonnelModal = lazy(() => import('./PersonnelSystem/components/EditPersonnelModal'));
 const AddDutyModal = lazy(() => import('./PersonnelSystem/components/AddDutyModal'));
 import { useUsers } from '../hooks/useUsers';
 import { usePositions } from '../hooks/usePositions';
 import { useDebounce } from '../hooks/useDebounce';
-import { usePersonnelRealtime } from '../hooks/usePersonnelRealtime';
 
 export interface PersonnelSystemProps {
   profile: any;
@@ -22,9 +21,6 @@ export interface PersonnelSystemProps {
 
 export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const queryClient = useQueryClient();
-  
-  // Real-time synchronization
-  usePersonnelRealtime();
 
   const { data: usersData, isLoading: loadingUsers } = useUsers();
   const { data: positionsData, isLoading: loadingPositions } = usePositions();
@@ -57,12 +53,14 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   }, [positionsData]);
 
   const filteredUsers = users.filter(user => {
-    const matchesSearch = (user.ic_name || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase()) || 
-                          (user.discord_id || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase());
+    const q = debouncedSearchQuery.toLowerCase();
+    const matchesSearch = (user.ic_name || '').toLowerCase().includes(q) || 
+                          (user.discord_id || '').toLowerCase().includes(q) ||
+                          (user.ic_phone || '').toLowerCase().includes(q);
                           
     let matchesRole = true;
     if (filterRole === 'admin') {
-      matchesRole = user.role === 'admin' || user.role === 'superadmin';
+      matchesRole = isAdmin(user.role);
     } else if (filterRole === 'medic') {
       matchesRole = user.role === 'medic';
     } else if (filterRole === 'user') {
@@ -77,31 +75,19 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const handleDeleteUser = async (user: any) => {
     const result = await showConfirmDialog({
       title: 'ยืนยันการลบข้อมูล?',
-      html: `คุณต้องการลบข้อมูลของ <b>${user.ic_name}</b> ใช่หรือไม่?<br/><span class="text-rose-500 text-xs mt-1 block">(การกระทำนี้ไม่สามารถกู้คืนได้ ข้อมูลประวัติและบัญชีจะถูกลบออกจากระบบ)</span>`,
+      html: `คุณต้องการลบข้อมูลของ <b>${escapeHtml(user.ic_name || '')}</b> ใช่หรือไม่?<br/><span class="text-rose-500 text-xs mt-1 block">(การกระทำนี้ไม่สามารถกู้คืนได้ ข้อมูลประวัติและบัญชีจะถูกลบออกจากระบบ)</span>`,
       icon: 'warning',
       confirmButtonColor: '#ef4444',
       confirmButtonText: 'ลบข้อมูล'
     });
 
     if (result.isConfirmed) {
-      const toastId = toast.loading('กำลังลบข้อมูล...');
       try {
         await api.admin.deleteUser(user.discord_id);
-        toast.success('ลบข้อมูลสำเร็จ', { id: toastId });
+        showToastSuccess('ลบข้อมูลสำเร็จ');
         queryClient.invalidateQueries({ queryKey: ['users'] });
       } catch (error: any) {
-        // Fallback: If backend is unreachable, try direct supabase delete
-        const { error: sbErr } = await supabase
-          .from('users')
-          .delete()
-          .eq('discord_id', user.discord_id);
-
-        if (sbErr) {
-          toast.error('เกิดข้อผิดพลาด: ' + (error.message || sbErr.message), { id: toastId });
-        } else {
-          toast.success('ลบข้อมูลสำเร็จ', { id: toastId });
-          queryClient.invalidateQueries({ queryKey: ['users'] });
-        }
+        showToastError('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถลบข้อมูลได้'));
       }
     }
   };

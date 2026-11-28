@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import UserProfileModal from '@/components/common/UserProfileModal';
 import { useMaintenanceMode, useSaveMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { useAuthStore } from '@/store/authStore';
+import { useUiStore } from '@/store/uiStore';
 import { isAdmin } from '@/utils/permissions';
 import { Wrench } from 'lucide-react';
 import { showConfirmDialog, showSuccessAlert } from '@/utils/alert';
@@ -14,6 +16,7 @@ export default function MainLayout() {
   const navigate = useNavigate();
 
   const { user } = useAuthStore();
+  const { isProfileModalOpen, closeProfileModal } = useUiStore();
   const isAdminRole = isAdmin(user?.role);
   const { data: maintenance } = useMaintenanceMode();
   const saveMaintenanceMutation = useSaveMaintenanceMode();
@@ -91,6 +94,8 @@ export default function MainLayout() {
           <Outlet />
         </div>
       </main>
+
+      <UserProfileModal isOpen={isProfileModalOpen} onClose={closeProfileModal} />
     </div>
   );
 }

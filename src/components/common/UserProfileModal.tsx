@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -18,11 +19,18 @@ import {
 import { showSuccessAlert, showErrorAlert, showInfoAlert } from '@/utils/alert';
 import { getInitial } from '@/pages/PersonnelSystem/utils/personnelUtils';
 import { getDiscordAvatar } from '@/utils/discordUtils';
+import { isSafeHttpUrl } from '@/utils/sanitize';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 
 const profileSchema = z.object({
   ic_name: z.string().trim().min(2, 'กรุณาระบุชื่อ-นามสกุล IC อย่างน้อย 2 ตัวอักษร'),
   ic_phone: z.string().trim().min(4, 'กรุณาระบุเบอร์โทรศัพท์ IC ที่ถูกต้อง'),
-  avatar_url: z.string().trim().optional().or(z.literal(''))
+  avatar_url: z
+    .string()
+    .trim()
+    .refine((val) => !val || isSafeHttpUrl(val), 'URL รูปภาพต้องขึ้นต้นด้วย http:// หรือ https://')
+    .optional()
+    .or(z.literal(''))
 });
 
 type ProfileFormValues = z.infer<typeof profileSchema>;
@@ -43,6 +51,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
     register,
     handleSubmit,
     setValue,
+    reset,
     watch,
     formState: { errors }
   } = useForm<ProfileFormValues>({
@@ -57,8 +66,20 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
   const currentAvatarUrl = watch('avatar_url');
 
   useEffect(() => {
+    if (isOpen && user) {
+      reset({
+        ic_name: user.ic_name || '',
+        ic_phone: user.ic_phone || '',
+        avatar_url: user.avatar_url || ''
+      });
+    }
+  }, [isOpen, user, reset]);
+
+  useEffect(() => {
     setImageError(false);
   }, [currentAvatarUrl]);
+
+  useEscapeKey(onClose, isOpen);
 
   if (!isOpen || !user) return null;
 
@@ -142,12 +163,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
         avatar_url: data.avatar_url?.trim() || null
       };
 
-      const { error } = await supabase
-        .from('users')
-        .update(payload)
-        .eq('discord_id', user.discord_id);
-
-      if (error) throw error;
+      await api.profile.update(payload);
 
       // Update Zustand local store immediately
       updateUser({
@@ -159,8 +175,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
       // Invalidate queries so lists update everywhere
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
-      queryClient.invalidateQueries({ queryKey: ['duty_logs'] });
-      queryClient.invalidateQueries({ queryKey: ['duty', 'session'] });
+      queryClient.invalidateQueries({ queryKey: ['duty'] });
 
       showSuccessAlert('บันทึกสำเร็จ!', 'อัปเดตข้อมูลโปรไฟล์ส่วนตัวของคุณเรียบร้อยแล้ว');
       onClose();
@@ -174,11 +189,14 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
 
   return (
     <div 
+      role="dialog"
+      aria-modal="true"
+      aria-label="แก้ไขโปรไฟล์ส่วนตัว"
       className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 sm:p-6 animate-in fade-in duration-150" 
       onClick={onClose}
     >
       <div 
-        className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" 
+        className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" 
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -198,6 +216,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
           </div>
           <button 
             type="button"
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border-none bg-transparent cursor-pointer" 
             onClick={onClose}
           >
@@ -322,6 +341,11 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
                 className="w-full !pl-11 pr-4 py-2.5 bg-slate-50/60 border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 font-mono outline-none focus:bg-white focus:border-purple-600 focus:ring-2 focus:ring-purple-500/15 transition-all placeholder:text-slate-400"
               />
             </div>
+            {errors.avatar_url && (
+              <span className="text-rose-500 text-[11px] font-medium mt-1 block">
+                {errors.avatar_url.message}
+              </span>
+            )}
             <p className="text-[11px] text-slate-400 m-0 mt-1">
               รองรับ URL รูปภาพไฟล์ .png, .jpg, .webp หรือกดปุ่ม "ดึงรูปจาก Discord" ด้านบน (หากเปลี่ยนรูปใน Discord แนะนำให้ล็อกเอาท์แล้วล็อกอินใหม่)
             </p>

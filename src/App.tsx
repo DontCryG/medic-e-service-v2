@@ -1,10 +1,10 @@
-import React, { lazy, Suspense } from 'react';
-import { 
-  createBrowserRouter, 
-  RouterProvider, 
+import React, { lazy, Suspense, useEffect } from 'react';
+import {
+  createBrowserRouter,
+  RouterProvider,
   createRoutesFromElements,
-  Route, 
-  Navigate 
+  Route,
+  Navigate,
 } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from './store/authStore';
@@ -17,19 +17,36 @@ import { useMaintenanceMode } from './hooks/useMaintenanceMode';
 import MaintenanceScreen from './components/common/MaintenanceScreen';
 
 // Helper to automatically reload the page if a chunk fails to load (e.g. after a new deployment)
-const lazyWithRetry = (componentImport: () => Promise<any>) =>
+const lazyWithRetry = <T extends React.ComponentType<any>>(
+  componentImport: () => Promise<{ default: T }>
+) =>
   lazy(async () => {
-    const pageHasAlreadyBeenForceRefreshed = JSON.parse(
-      window.sessionStorage.getItem('page-has-been-force-refreshed') || 'false'
-    );
+    let pageHasAlreadyBeenForceRefreshed = false;
+    try {
+      pageHasAlreadyBeenForceRefreshed = JSON.parse(
+        window.sessionStorage.getItem('page-has-been-force-refreshed') || 'false'
+      );
+    } catch {
+      pageHasAlreadyBeenForceRefreshed = false;
+    }
+
     try {
       const component = await componentImport();
-      window.sessionStorage.setItem('page-has-been-force-refreshed', 'false');
+      try {
+        window.sessionStorage.setItem('page-has-been-force-refreshed', 'false');
+      } catch {
+        // ignore storage errors
+      }
       return component;
     } catch (error) {
       if (!pageHasAlreadyBeenForceRefreshed) {
-        window.sessionStorage.setItem('page-has-been-force-refreshed', 'true');
-        return window.location.reload();
+        try {
+          window.sessionStorage.setItem('page-has-been-force-refreshed', 'true');
+        } catch {
+          // ignore storage errors
+        }
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
       }
       throw error;
     }
@@ -42,7 +59,9 @@ const PersonnelSystem = lazyWithRetry(() => import('./pages/PersonnelSystem'));
 const DutySystem = lazyWithRetry(() => import('./pages/DutySystem'));
 const SalarySystem = lazyWithRetry(() => import('./pages/SalarySystem'));
 const LeaveSystem = lazyWithRetry(() => import('./pages/LeaveSystem'));
-const QueueSystem = lazyWithRetry(() => import('./pages/QueueSystem/QueueSystem').then(m => ({ default: m.QueueSystem })));
+const QueueSystem = lazyWithRetry(() =>
+  import('./pages/QueueSystem/QueueSystem').then((m) => ({ default: m.QueueSystem }))
+);
 const AnalyticsSystem = lazyWithRetry(() => import('./pages/AnalyticsSystem'));
 const SystemSettings = lazyWithRetry(() => import('./pages/SystemSettings'));
 
@@ -62,18 +81,21 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, logout } = useAuthStore();
   const { data: maintenance } = useMaintenanceMode();
   const isAdminRole = isAdmin(user?.role);
-  
-  if (!user) return <Navigate to="/" replace />;
-  if (user.role === 'user' || user.role === 'resigned') {
-    logout();
-    return <Navigate to="/" replace />;
-  }
+  const isRevoked = Boolean(user && (user.role === 'user' || user.role === 'resigned'));
+
+  useEffect(() => {
+    if (isRevoked) {
+      logout();
+    }
+  }, [isRevoked, logout]);
+
+  if (!user || isRevoked) return <Navigate to="/" replace />;
 
   // If maintenance mode is active and user is not admin, show maintenance screen
   if (maintenance?.enabled && !isAdminRole) {
     return <MaintenanceScreen maintenance={maintenance} />;
   }
-  
+
   return <>{children}</>;
 };
 
@@ -81,7 +103,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 const AdminRoute = ({ children }: { children: React.ReactNode }) => {
   const { user } = useAuthStore();
   const isAdminRole = isAdmin(user?.role);
-  
+
   if (!isAdminRole) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
@@ -154,8 +176,9 @@ function AppEffects() {
 }
 
 const FallbackLoader = () => (
-  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#f8fafc' }}>
-    <div style={{ padding: '20px', borderRadius: '12px', background: '#ffffff', color: 'var(--text-primary)', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>กำลังดาวน์โหลดข้อมูลระบบ... (Loading System)
+  <div className="flex justify-center items-center h-screen bg-slate-50 font-sans">
+    <div className="px-5 py-4 rounded-xl bg-white text-slate-800 shadow-md border border-slate-100 text-sm font-medium">
+      กำลังดาวน์โหลดข้อมูลระบบ... (Loading System)
     </div>
   </div>
 );
@@ -172,7 +195,7 @@ const router = createBrowserRouter(
         <Route path="/queue" element={<QueueSystem />} />
         <Route path="/duty" element={<DutyRoute />} />
         <Route path="/leave" element={<LeaveRoute />} />
-        
+
         {/* Admin Routes */}
         <Route path="/personnel" element={<PersonnelRoute />} />
         <Route path="/salary" element={<SalaryRoute />} />
@@ -189,23 +212,28 @@ const router = createBrowserRouter(
 export default function App() {
   const { user } = useAuthStore();
 
-  // Force Logout Check (v2.2)
-  React.useEffect(() => {
+  // Force Logout Check (v2.2) — skip redirect for unauthenticated visitors already on Portal
+  useEffect(() => {
     const checkVersionAndLogout = async () => {
-      const FORCE_LOGOUT_VERSION = 'v2.2'; 
+      const FORCE_LOGOUT_VERSION = 'v2.2';
       const currentVersion = localStorage.getItem('app_force_logout_version');
       if (currentVersion !== FORCE_LOGOUT_VERSION) {
-        await supabase.auth.signOut();
-        useAuthStore.getState().logout();
+        const hadUser = Boolean(useAuthStore.getState().user);
         localStorage.setItem('app_force_logout_version', FORCE_LOGOUT_VERSION);
-        window.location.href = '/';
+        if (hadUser) {
+          await supabase.auth.signOut();
+          useAuthStore.getState().logout();
+          if (window.location.pathname !== '/') {
+            window.location.href = '/';
+          }
+        }
       }
     };
     checkVersionAndLogout();
   }, []);
 
   // Sync user identity to Sentry whenever auth state changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (user) {
       setSentryUser(user.discord_id, user.ic_name);
     } else {
@@ -214,7 +242,7 @@ export default function App() {
   }, [user]);
 
   // Global Auth Sync to prevent 401 errors when session expires
-  React.useEffect(() => {
+  useEffect(() => {
     supabase.auth.getSession().then(({ data: { session }, error }) => {
       if ((!session || error) && useAuthStore.getState().user) {
         useAuthStore.getState().logout();
@@ -241,4 +269,3 @@ export default function App() {
     </QueryClientProvider>
   );
 }
-

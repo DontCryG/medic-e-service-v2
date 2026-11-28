@@ -1,16 +1,16 @@
-const { spawn, execSync } = require('child_process');
+const { spawn, execSync, execFileSync } = require('child_process');
 
 console.log('\x1b[36m%s\x1b[0m', '🚀 Starting Medic E-Service V2 (Rust Backend + Vite Frontend)...');
 
 const isWindows = process.platform === 'win32';
 
-// 0. Auto-free ports 3001 and 5173 if occupied by previous runs
+// 0. Auto-free ports 3001 and 5173 if occupied by previous runs (LISTENING only)
 if (isWindows) {
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":3001 "\') do taskkill /f /pid %a', { stdio: 'ignore' });
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":3001 " ^| findstr "LISTENING"\') do taskkill /f /pid %a', { stdio: 'ignore' });
   } catch {}
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":5173 "\') do taskkill /f /pid %a', { stdio: 'ignore' });
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":5173 " ^| findstr "LISTENING"\') do taskkill /f /pid %a', { stdio: 'ignore' });
   } catch {}
 }
 
@@ -56,8 +56,12 @@ function cleanup() {
   console.log('\n\x1b[33m%s\x1b[0m', '🛑 Stopping all services...');
   try {
     if (isWindows) {
-      if (rust.pid) spawn('taskkill', ['/pid', rust.pid, '/f', '/t']);
-      if (vite.pid) spawn('taskkill', ['/pid', vite.pid, '/f', '/t']);
+      if (rust.pid) {
+        try { execFileSync('taskkill', ['/pid', String(rust.pid), '/f', '/t'], { stdio: 'ignore' }); } catch {}
+      }
+      if (vite.pid) {
+        try { execFileSync('taskkill', ['/pid', String(vite.pid), '/f', '/t'], { stdio: 'ignore' }); } catch {}
+      }
     } else {
       rust.kill('SIGTERM');
       vite.kill('SIGTERM');

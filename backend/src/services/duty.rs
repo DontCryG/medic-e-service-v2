@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::json;
+use tracing::warn;
 use crate::db::{eq, Db};
 use crate::duty_logic::{self, max_break, ts};
 use crate::error::AppError;
@@ -84,6 +85,8 @@ pub async fn close_session(db: &Db, s: &Session, at: DateTime<Utc>, status_filte
         return Ok(None);
     }
 
-    manager::clear_queue_for(db, &s.discord_id).await?;
+    if let Err(e) = manager::clear_queue_for(db, &s.discord_id).await {
+        warn!("failed to clear queue for {} after closing duty: {e:?}", s.discord_id);
+    }
     Ok(Some(Closed { deleted: duty <= 0, duty_minutes: duty }))
 }

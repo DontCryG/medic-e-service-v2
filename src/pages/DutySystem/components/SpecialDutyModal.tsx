@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/authStore';
+import { useState, useMemo } from 'react';
+import { api } from '@/lib/api';
+import { useUsers } from '@/hooks/useUsers';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import { X, Award } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
@@ -23,10 +24,18 @@ interface SpecialDutyModalProps {
 }
 
 export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
-  const { user } = useAuthStore();
   const queryClient = useQueryClient();
-  const [users, setUsers] = useState<any[]>([]);
+  const { data: usersData } = useUsers();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  useEscapeKey(onClose);
+
+  const users = useMemo(
+    () =>
+      (usersData?.raw || [])
+        .filter((u: any) => u.role !== 'user' && u.role !== 'resigned')
+        .sort((a: any, b: any) => (a.ic_name || '').localeCompare(b.ic_name || '')),
+    [usersData]
+  );
 
   const { control, handleSubmit, watch, register, formState: { errors } } = useForm<SpecialDutyFormValues>({
     resolver: zodResolver(specialDutySchema),
@@ -35,20 +44,6 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
       dutyType: 'exam_doctor'
     }
   });
-
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const fetchUsers = async () => {
-    const { data } = await supabase
-      .from('users')
-      .select('discord_id, ic_name')
-      .neq('role', 'user')
-      .neq('role', 'resigned')
-      .order('ic_name');
-    if (data) setUsers(data);
-  };
 
   const onSubmit = async (data: SpecialDutyFormValues) => {
     setIsSubmitting(true);
@@ -71,35 +66,24 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
         dutyTypeValue = data.customReason?.trim() || 'เวรพิเศษ';
         typeName = `${dutyTypeValue} (+${Math.floor(totalMinutes / 60)} ชม. ${totalMinutes % 60} นาที)`;
       }
-      
+
       const clockInDate = new Date();
       const clockOutDate = new Date(clockInDate.getTime() + totalMinutes * 60000);
-      
-      const { error } = await supabase.from('duty_logs').insert([{
+
+      await api.duty.adminAdd({
         discord_id: data.selectedUserId,
         clock_in: clockInDate.toISOString(),
         clock_out: clockOutDate.toISOString(),
-        status: 'completed',
         total_break_minutes: 0,
-        total_duty_minutes: totalMinutes,
         duty_type: dutyTypeValue,
-        granted_by: user?.discord_id
-      }]);
-
-      if (error) throw error;
-
-      // Notify the target user
-      await supabase.from('notifications').insert({
-        discord_id: data.selectedUserId,
-        title: 'คุณได้รับมอบหมายเวรพิเศษ',
-        message: `ผู้บริหารได้มอบหมายเวร ${typeName} ให้คุณเรียบร้อยแล้ว`,
-        type: 'special_duty',
-        link: '/duty'
+        notify_title: 'คุณได้รับมอบหมายเวรพิเศษ',
+        notify_message: `ผู้บริหารได้มอบหมายเวร ${typeName} ให้คุณเรียบร้อยแล้ว`,
       });
 
       await showSuccessAlert('สำเร็จ', `มอบหมายเวร ${typeName} เรียบร้อยแล้ว`);
       queryClient.invalidateQueries({ queryKey: ['duty'] });
       queryClient.invalidateQueries({ queryKey: ['salary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       onClose();
     } catch (error: any) {
       console.error(error);
@@ -110,8 +94,8 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" onClick={e => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label="มอบหมายเวรพิเศษ" className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-2">
@@ -124,6 +108,7 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
           </div>
           <button 
             type="button" 
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer border-none bg-transparent" 
             onClick={onClose}
           >

@@ -27,12 +27,12 @@ export function useMyLeaves(discordId: string | undefined) {
     });
 }
 
-export function useAllLeaves() {
+export function useAllLeaves(enabled = true) {
   const { user } = useAuthStore();
 
   return useQuery({
     queryKey: leaveKeys.allLeaves(),
-    enabled: !!user,
+    enabled: !!user && enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('leave_requests')

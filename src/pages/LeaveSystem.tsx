@@ -4,7 +4,6 @@ import PageHeader from '@/components/common/PageHeader';
 import { isAdmin } from '@/utils/permissions';
 
 import { useMyLeaves, useAllLeaves } from './LeaveSystem/hooks/useLeaveQueries';
-import { useLeaveRealtime } from './LeaveSystem/hooks/useLeaveRealtime';
 import LeaveList from './LeaveSystem/components/LeaveList';
 import LeaveRequestModal from './LeaveSystem/components/LeaveRequestModal';
 import TableSkeleton from '@/components/common/TableSkeleton';
@@ -19,13 +18,12 @@ export default function LeaveSystem({ profile }: LeaveSystemProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
 
-  // Real-time synchronization
-  useLeaveRealtime();
+  const isManager = isAdmin(profile?.role);
 
   // Queries
   const { data: myLeavesData = [], isLoading: loadingMyLeaves } = useMyLeaves(profile?.discord_id);
   const myLeaves = myLeavesData.filter((l: any) => statusFilter === "all" || l.status === statusFilter);
-  const { data: allLeaves = [], isLoading: loadingAllLeaves } = useAllLeaves();
+  const { data: allLeaves = [], isLoading: loadingAllLeaves } = useAllLeaves(isManager && activeTab === 'manage_leaves');
 
   // Filter leaves
   const filteredAllLeaves = allLeaves.filter((leave: any) => {
@@ -35,8 +33,6 @@ export default function LeaveSystem({ profile }: LeaveSystemProps) {
     const matchesStatus = statusFilter === 'all' || leave.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
-
-  const isManager = isAdmin(profile?.role);
 
   return (
     <div className="w-full max-w-[1400px] mx-auto flex flex-col gap-6 animate-in fade-in duration-200">

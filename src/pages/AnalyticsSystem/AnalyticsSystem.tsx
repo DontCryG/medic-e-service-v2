@@ -176,6 +176,7 @@ export function AnalyticsSystem() {
             <ExecutiveMetrics 
               kpis={data.kpis} 
               periodLabel={getPresetLabel(preset)} 
+              daysCount={data.dateRange.daysCount}
             />
           </div>
 

@@ -4,9 +4,10 @@ import type { ExecutiveKPIs } from '../types';
 interface ExecutiveMetricsProps {
   kpis: ExecutiveKPIs;
   periodLabel: string;
+  daysCount: number;
 }
 
-export function ExecutiveMetrics({ kpis, periodLabel }: ExecutiveMetricsProps) {
+export function ExecutiveMetrics({ kpis, periodLabel, daysCount }: ExecutiveMetricsProps) {
   const formatMoney = (val: number) => {
     return new Intl.NumberFormat('th-TH', { maximumFractionDigits: 0 }).format(val);
   };
@@ -74,7 +75,7 @@ export function ExecutiveMetrics({ kpis, periodLabel }: ExecutiveMetricsProps) {
           <div className="text-[11px] text-slate-400 mt-2 font-medium flex items-center justify-between">
             <span>ช่วงก่อนหน้า: {kpis.prevTotalDutyHours.toLocaleString('th-TH', { maximumFractionDigits: 1 })} ชม.</span>
             <span className="text-slate-300">•</span>
-            <span>เฉลี่ย {(kpis.totalDutyHours / 7).toFixed(1)} ชม./วัน</span>
+            <span>เฉลี่ย {(kpis.totalDutyHours / Math.max(daysCount, 1)).toFixed(1)} ชม./วัน</span>
           </div>
         </div>
       </div>

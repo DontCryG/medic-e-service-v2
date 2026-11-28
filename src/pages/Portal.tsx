@@ -1,12 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { api } from '@/lib/api';
 import { useNavigate } from 'react-router-dom';
 import { enterpriseSwal, showErrorAlert } from '@/utils/alert';
 import { useAuthStore } from '../store/authStore';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { getDiscordAvatar } from '@/utils/discordUtils';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { Shield, Activity, Users, ChevronRight, CheckCircle2, Stethoscope, Lock, Wrench } from 'lucide-react';
+
+const registerSchema = z.object({
+  icName: z.string().trim().min(2, 'กรุณาระบุชื่อ-นามสกุล IC อย่างน้อย 2 ตัวอักษร'),
+  icPhone: z.string().trim().min(4, 'กรุณาระบุเบอร์โทรศัพท์ IC ที่ถูกต้อง'),
+});
+
+type RegisterFormValues = z.infer<typeof registerSchema>;
+
+const DiscordIcon = () => (
+  <svg className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 127.14 96.36">
+    <path d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1,105.25,105.25,0,0,0,32.19-16.14c2.64-27.38-4.51-51.11-18.9-80.21ZM42.56,65.36c-5.36,0-9.8-4.93-9.8-11s4.38-11,9.8-11,9.85,4.92,9.8,11-4.43,11-9.8,11Zm42.24,0c-5.36,0-9.8-4.93-9.8-11s4.38-11,9.8-11,9.85,4.92,9.8,11-4.43,11-9.8,11Z"/>
+  </svg>
+);
 
 export default function Portal() {
   const navigate = useNavigate();
@@ -15,26 +31,31 @@ export default function Portal() {
 
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isRegistering, setIsRegistering] = useState(false);
-  
+
   const [discordId, setDiscordId] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
-  const [icName, setIcName] = useState('');
-  const [icPhone, setIcPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const checkingRef = useRef(false);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { icName: '', icPhone: '' },
+  });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        checkUserInDatabase(session);
-      } else {
-        setIsCheckingAuth(false);
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) {
-        setIsCheckingAuth(true);
-        checkUserInDatabase(session);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+        if (session) {
+          setIsCheckingAuth(true);
+          void checkUserInDatabase(session);
+        } else {
+          setIsCheckingAuth(false);
+        }
       }
     });
 
@@ -43,16 +64,15 @@ export default function Portal() {
   }, []);
 
   const checkUserInDatabase = async (session: any) => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     try {
-      const meta = session?.user?.user_metadata || {};
       const identity = session?.user?.identities?.find((i: any) => i.provider === 'discord');
       const idData = identity?.identity_data || {};
 
-      const providerId = 
-        meta.provider_id || 
-        meta.sub || 
-        idData.provider_id || 
-        idData.sub || 
+      const providerId =
+        idData.provider_id ||
+        idData.sub ||
         (identity?.id && !identity.id.includes('-') ? identity.id : undefined);
 
       const avatar = getDiscordAvatar(session, providerId);
@@ -70,11 +90,12 @@ export default function Portal() {
         .eq('discord_id', providerId)
         .maybeSingle();
 
-      if (error) console.error(error);
+      if (error) throw error;
 
       if (!userData) {
         setDiscordId(providerId);
         setAvatarUrl(avatar);
+        reset({ icName: '', icPhone: '' });
         setIsRegistering(true);
         setIsCheckingAuth(false);
         return;
@@ -95,10 +116,10 @@ export default function Portal() {
       let finalAvatar = userData.avatar_url;
       if (!finalAvatar && avatar) {
         finalAvatar = avatar;
-        await supabase.from('users').update({ avatar_url: avatar }).eq('discord_id', providerId);
+        await api.profile.syncAvatar(avatar).catch(() => {});
       } else if (avatar && userData.avatar_url && userData.avatar_url.includes('cdn.discordapp.com') && userData.avatar_url !== avatar) {
         finalAvatar = avatar;
-        await supabase.from('users').update({ avatar_url: avatar }).eq('discord_id', providerId);
+        await api.profile.syncAvatar(avatar).catch(() => {});
       }
 
       login({
@@ -116,6 +137,8 @@ export default function Portal() {
       await supabase.auth.signOut();
       showErrorAlert('เกิดข้อผิดพลาดบางอย่าง', err.message || 'Error during login flow');
       setIsCheckingAuth(false);
+    } finally {
+      checkingRef.current = false;
     }
   };
 
@@ -132,26 +155,14 @@ export default function Portal() {
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!icName.trim() || !icPhone.trim()) {
-      enterpriseSwal.fire({
-        title: 'ข้อมูลไม่ครบ',
-        text: 'โปรดกรอกชื่อและเบอร์โทรศัพท์ให้ครบถ้วนก่อนบันทึก',
-        icon: 'warning'
-      });
-      return;
-    }
+  const handleRegister = async (data: RegisterFormValues) => {
     setIsSubmitting(true);
     try {
-      const { error } = await supabase.from('users').insert([{
-        discord_id: discordId,
-        ic_name: icName,
-        ic_phone: icPhone,
-        avatar_url: avatarUrl,
-        role: 'user'
-      }]);
-      if (error) throw error;
+      await api.profile.register({
+        ic_name: data.icName.trim(),
+        ic_phone: data.icPhone.trim(),
+        avatar_url: avatarUrl || null,
+      });
       await supabase.auth.signOut();
       enterpriseSwal.fire({
         title: 'ลงทะเบียนสำเร็จ!',
@@ -165,37 +176,25 @@ export default function Portal() {
     }
   };
 
-  const DiscordSVG = () => (
-    <svg className="w-4 h-4 shrink-0 fill-current" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 127.14 96.36">
-      <path d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1,105.25,105.25,0,0,0,32.19-16.14c2.64-27.38-4.51-51.11-18.9-80.21ZM42.56,65.36c-5.36,0-9.8-4.93-9.8-11s4.38-11,9.8-11,9.85,4.92,9.8,11-4.43,11-9.8,11Zm42.24,0c-5.36,0-9.8-4.93-9.8-11s4.38-11,9.8-11,9.85,4.92,9.8,11-4.43,11-9.8,11Z"/>
-    </svg>
-  );
-
   const renderRightContent = () => {
     if (isCheckingAuth) {
       return (
-        <motion.div 
+        <div
           key="loading"
-          initial={{ opacity: 0 }} 
-          animate={{ opacity: 1 }} 
-          exit={{ opacity: 0 }}
-          className="flex flex-col items-center justify-center w-full max-w-sm mx-auto text-center py-12"
+          className="flex flex-col items-center justify-center w-full max-w-sm mx-auto text-center py-12 animate-in fade-in duration-150"
         >
           <div className="w-10 h-10 border-2 border-slate-200 border-t-purple-600 rounded-full animate-spin mb-4" />
           <h3 className="text-sm font-bold text-slate-800 m-0">กำลังตรวจสอบสิทธิ์การเข้าใช้งาน...</h3>
           <p className="text-xs text-slate-400 mt-1 m-0">Authenticating secure session</p>
-        </motion.div>
+        </div>
       );
     }
 
     if (isRegistering) {
       return (
-        <motion.div 
+        <div
           key="register"
-          initial={{ opacity: 0, y: 10 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          exit={{ opacity: 0, y: -10 }}
-          className="w-full max-w-[380px] mx-auto"
+          className="w-full max-w-[380px] mx-auto animate-in fade-in duration-150"
         >
           <div className="flex items-center gap-3 mb-6 pb-5 border-b border-slate-100">
             {avatarUrl ? (
@@ -215,19 +214,20 @@ export default function Portal() {
             </div>
           </div>
 
-          <form onSubmit={handleRegister} className="space-y-4">
+          <form onSubmit={handleSubmit(handleRegister)} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 ชื่อ-นามสกุล IC <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
-                value={icName}
-                onChange={(e) => setIcName(e.target.value)}
+                {...register('icName')}
                 placeholder="เช่น นพ. ธนาวิน ศรีสุข"
                 className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 transition-all font-medium"
-                required
               />
+              {errors.icName && (
+                <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.icName.message}</span>
+              )}
             </div>
 
             <div>
@@ -236,12 +236,13 @@ export default function Portal() {
               </label>
               <input
                 type="text"
-                value={icPhone}
-                onChange={(e) => setIcPhone(e.target.value)}
+                {...register('icPhone')}
                 placeholder="เช่น 081-234-5678"
                 className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 transition-all font-medium"
-                required
               />
+              {errors.icPhone && (
+                <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.icPhone.message}</span>
+              )}
             </div>
 
             <div className="pt-2 flex flex-col gap-2">
@@ -272,17 +273,14 @@ export default function Portal() {
               </button>
             </div>
           </form>
-        </motion.div>
+        </div>
       );
     }
 
     return (
-      <motion.div 
+      <div
         key="login"
-        initial={{ opacity: 0, y: 8 }} 
-        animate={{ opacity: 1, y: 0 }} 
-        exit={{ opacity: 0, y: -8 }}
-        className="w-full max-w-[380px] mx-auto flex flex-col"
+        className="w-full max-w-[380px] mx-auto flex flex-col animate-in fade-in duration-150"
       >
         <div className="mb-6 text-center sm:text-left">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-50 text-purple-700 border border-purple-200/60 text-[10px] font-bold uppercase tracking-wider mb-3">
@@ -299,10 +297,11 @@ export default function Portal() {
 
         {/* Discord OAuth Action */}
         <button 
+          type="button"
           onClick={handleDiscordLogin}
           className="w-full h-11 bg-[#5865F2] hover:bg-[#4752C4] active:scale-[0.99] text-white rounded-lg font-semibold text-xs transition-all shadow-sm flex items-center justify-center gap-2.5 cursor-pointer border-none mb-6"
         >
-          <DiscordSVG />
+          <DiscordIcon />
           <span>เข้าสู่ระบบด้วย Discord</span>
         </button>
 
@@ -313,7 +312,7 @@ export default function Portal() {
             ระบบจะเชื่อมต่อข้อมูลบัญชี Discord เพื่อตรวจสอบสิทธิ์และสถานะการปฏิบัติงานเท่านั้น ข้อมูลทั้งหมดถูกรักษาความปลอดภัยตามมาตรฐานของหน่วยงานแพทย์
           </p>
         </div>
-      </motion.div>
+      </div>
     );
   };
 
@@ -326,17 +325,13 @@ export default function Portal() {
         {/* Top: Brand Header */}
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-6">
-            <div 
-              className="w-10 h-10 rounded-xl bg-purple-50/70 border border-purple-200/80 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs"
-              style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px', overflow: 'hidden' }}
-            >
-              <img 
-                src="/logo.png" 
-                alt="Logo" 
-                width="30"
-                height="30"
-                className="w-7 h-7 object-contain shrink-0" 
-                style={{ width: '30px', height: '30px', maxWidth: '30px', maxHeight: '30px', objectFit: 'contain' }}
+            <div className="w-10 h-10 rounded-xl bg-purple-50/70 border border-purple-200/80 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
+              <img
+                src="/logo.png"
+                alt="Logo"
+                width={30}
+                height={30}
+                className="w-7 h-7 object-contain shrink-0"
               />
             </div>
             <div>
@@ -401,17 +396,13 @@ export default function Portal() {
       <div className="w-full md:w-[55%] lg:w-[58%] flex items-center justify-center p-6 sm:p-12 relative bg-[#fafafa]">
         {/* Mobile Logo (Visible only on small screens) */}
         <div className="md:hidden absolute top-6 left-6 flex items-center gap-2.5">
-          <div 
-            className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden"
-            style={{ width: '32px', height: '32px', minWidth: '32px', maxWidth: '32px' }}
-          >
-            <img 
-              src="/logo.png" 
-              alt="Logo" 
-              width="24"
-              height="24"
-              className="w-6 h-6 object-contain" 
-              style={{ width: '24px', height: '24px', maxWidth: '24px', maxHeight: '24px' }}
+          <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+            <img
+              src="/logo.png"
+              alt="Logo"
+              width={24}
+              height={24}
+              className="w-6 h-6 object-contain"
             />
           </div>
           <span className="font-bold text-xs text-slate-900 tracking-tight">MEDIC V2 • WIP TOWN</span>
@@ -439,9 +430,7 @@ export default function Portal() {
               </div>
             </div>
           )}
-          <AnimatePresence mode="wait">
-            {renderRightContent()}
-          </AnimatePresence>
+          {renderRightContent()}
         </div>
       </div>
 

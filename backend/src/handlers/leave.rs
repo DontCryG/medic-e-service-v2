@@ -4,11 +4,9 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::auth::AuthUser;
-use crate::error::{ok, ApiResponse, AppError};
+use crate::error::{ok, ApiResult, AppError};
 use crate::services::leave::{delete_leave, review_leave, submit_leave};
 use crate::state::AppState;
-
-type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
 
 #[derive(Deserialize)]
 pub struct CreateLeaveReq {

@@ -1,5 +1,7 @@
 use std::time::Duration;
 use reqwest::Client;
+use tokio::sync::Mutex;
+use crate::auth::AuthCache;
 use crate::config::Config;
 use crate::db::Db;
 
@@ -11,8 +13,10 @@ pub struct AppState {
     pub discord_webhook_url: Option<String>,
     pub discord_bot_token: Option<String>,
     pub discord_application_id: Option<String>,
-    #[allow(dead_code)]
     pub discord_public_key: Option<String>,
+    pub cleanup_lock: Mutex<()>,
+    pub queue_lock: Mutex<()>,
+    pub auth_cache: AuthCache,
 }
 
 impl AppState {
@@ -31,6 +35,9 @@ impl AppState {
             discord_bot_token: cfg.discord_bot_token.clone(),
             discord_application_id: cfg.discord_application_id.clone(),
             discord_public_key: cfg.discord_public_key.clone(),
+            cleanup_lock: Mutex::new(()),
+            queue_lock: Mutex::new(()),
+            auth_cache: AuthCache::default(),
         }
     }
 }

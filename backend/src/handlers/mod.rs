@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod analytics;
+pub mod app;
 pub mod audit;
 pub mod db_cleaner;
 pub mod discord_bot;

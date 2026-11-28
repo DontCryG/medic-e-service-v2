@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { broadcastForceReload } from './useAppRealtime';
+import { api } from '@/lib/api';
 
 export interface MaintenanceConfig {
   enabled: boolean;
@@ -31,10 +31,7 @@ export function useMaintenanceMode() {
         .eq('key', 'maintenance_mode')
         .maybeSingle();
 
-      if (error) {
-        console.error('Error fetching maintenance_mode:', error);
-        return DEFAULT_MAINTENANCE;
-      }
+      if (error) throw error;
 
       if (!data || !data.value) {
         return DEFAULT_MAINTENANCE;
@@ -62,31 +59,16 @@ export function useSaveMaintenanceMode() {
 
   return useMutation({
     mutationFn: async (config: MaintenanceConfig) => {
-      const payload = {
-        key: 'maintenance_mode',
-        value: JSON.stringify(config),
-        description: 'โหมดปิดปรับปรุงและพัฒนาระบบ (Maintenance Mode)',
-        type: 'json',
-        updated_at: new Date().toISOString()
-      };
-
-      const { data, error } = await supabase
-        .from('system_settings')
-        .upsert(payload)
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
+      return api.admin.saveMaintenance({
+        enabled: config.enabled,
+        title: config.title,
+        message: config.message,
+        estimated_end: config.estimated_end,
+      });
     },
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['system_settings'] });
-      queryClient.setQueryData(MAINTENANCE_QUERY_KEY, variables);
-      
-      // If enabling maintenance mode, optionally broadcast reload to push non-admins to maintenance screen immediately
-      if (variables.enabled) {
-        broadcastForceReload();
-      }
+      queryClient.setQueryData(MAINTENANCE_QUERY_KEY, data || variables);
     }
   });
 }

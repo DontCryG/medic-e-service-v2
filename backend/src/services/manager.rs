@@ -1,10 +1,9 @@
 //! Queue-manager ("หมอรันคิว") time logs and the 2-hour bonus.
-//! Same rules as saveManagerHistory in src/pages/QueueSystem/hooks/useQueueMutations.ts.
 use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use tracing::warn;
-use crate::db::{eq, Db};
+use crate::db::{eq, gte, Db};
 use crate::duty_logic::ts;
 use crate::error::AppError;
 
@@ -19,6 +18,12 @@ pub struct QueueRow {
 #[derive(Deserialize)]
 struct DurationRow {
     duration_minutes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct IdRow {
+    #[allow(dead_code)]
+    id: String,
 }
 
 /// "Today" means today in Thailand, whatever time zone the server runs in.
@@ -46,39 +51,61 @@ pub async fn save_manager_history(db: &Db, discord_id: &str, start: DateTime<Utc
     )
     .await?;
 
+    let day_start = ts(bangkok_day_start(end));
     let today: Vec<DurationRow> = db
         .select(
             "queue_manager_logs",
             &[
                 ("select", "duration_minutes".into()),
                 ("discord_id", eq(discord_id)),
-                ("start_time", format!("gte.{}", ts(bangkok_day_start(end)))),
+                ("start_time", gte(&day_start)),
             ],
         )
         .await?;
     let total: i64 = today.iter().filter_map(|r| r.duration_minutes).sum();
 
-    // Grant +2h duty once, at the moment today's manager time crosses 2 hours.
+    // Grant +2h duty at most once per Bangkok day when today's manager time reaches 2 hours.
     if total - minutes < BONUS_MINUTES && total >= BONUS_MINUTES {
-        db.insert(
-            "duty_logs",
-            &json!({
-                "discord_id": discord_id,
-                "status": "completed",
-                "clock_in": ts(end),
-                "clock_out": ts(end + TimeDelta::minutes(BONUS_MINUTES)),
-                "total_break_minutes": 0,
-                "total_duty_minutes": BONUS_MINUTES,
-                "duty_type": "queue_manager_bonus",
-                "granted_by": "system"
-            }),
-        )
-        .await?;
+        let existing_bonus: Vec<IdRow> = db
+            .select(
+                "duty_logs",
+                &[
+                    ("select", "id".into()),
+                    ("discord_id", eq(discord_id)),
+                    ("duty_type", eq("queue_manager_bonus")),
+                    ("clock_in", gte(&day_start)),
+                    ("limit", "1".into()),
+                ],
+            )
+            .await?;
+
+        if existing_bonus.is_empty() {
+            match db
+                .insert(
+                    "duty_logs",
+                    &json!({
+                        "discord_id": discord_id,
+                        "status": "completed",
+                        "clock_in": ts(end),
+                        "clock_out": ts(end + TimeDelta::minutes(BONUS_MINUTES)),
+                        "total_break_minutes": 0,
+                        "total_duty_minutes": BONUS_MINUTES,
+                        "duty_type": "queue_manager_bonus",
+                        "granted_by": "system"
+                    }),
+                )
+                .await
+            {
+                Ok(()) | Err(AppError::Conflict(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
     }
     Ok(())
 }
 
-/// Removes a doctor from the queue. Saves manager time first, like cleanupUserQueueAndStory.
+/// Removes a doctor from the queue. Atomically claims the manager transition
+/// BEFORE recording history so two concurrent callers cannot double-log.
 pub async fn clear_queue_for(db: &Db, discord_id: &str) -> Result<(), AppError> {
     let rows: Vec<QueueRow> = db
         .select(
@@ -88,48 +115,25 @@ pub async fn clear_queue_for(db: &Db, discord_id: &str) -> Result<(), AppError> 
         .await?;
     if let Some(row) = rows.first() {
         if let (Some("manager"), Some(start)) = (row.status.as_deref(), row.manager_start_time) {
-            // Losing a log is bad, but it must not block leaving the queue.
-            if let Err(e) = save_manager_history(db, discord_id, start).await {
-                warn!("could not save manager history for {discord_id}: {e:?}");
-            }
-        }
-        let _ = db.delete("queue_status", &[("discord_id", eq(discord_id))]).await;
-    }
-
-    // Clear volunteer doctor status if present
-    #[derive(Deserialize)]
-    struct SettingRow {
-        value: Option<String>,
-    }
-
-    let settings: Vec<SettingRow> = db
-        .select("system_settings", &[("select", "value".into()), ("key", eq("queue_volunteers"))])
-        .await
-        .unwrap_or_default();
-
-    if let Some(setting) = settings.first().and_then(|s| s.value.as_ref()) {
-        if let Ok(mut volunteers) = serde_json::from_str::<Vec<serde_json::Value>>(setting) {
-            let mut changed = false;
-            for v in &mut volunteers {
-                if v.get("id").and_then(|i| i.as_str()) == Some(discord_id) && !v["status"].is_null() {
-                    v["status"] = serde_json::Value::Null;
-                    changed = true;
+            let claimed = db
+                .update(
+                    "queue_status",
+                    &[("discord_id", eq(discord_id)), ("status", eq("manager"))],
+                    &json!({
+                        "status": Value::Null,
+                        "manager_start_time": Value::Null,
+                        "updated_at": ts(Utc::now())
+                    }),
+                )
+                .await?;
+            if claimed > 0 {
+                // Losing a log is bad, but it must not block leaving the queue.
+                if let Err(e) = save_manager_history(db, discord_id, start).await {
+                    warn!("could not save manager history for {discord_id}: {e:?}");
                 }
             }
-            if changed {
-                let updated = serde_json::to_string(&volunteers).unwrap_or_default();
-                let _ = db.upsert(
-                    "system_settings",
-                    "key",
-                    &json!({
-                        "key": "queue_volunteers",
-                        "value": updated,
-                        "description": "ข้อมูลหมออาสา",
-                        "type": "json"
-                    }),
-                ).await;
-            }
         }
+        db.delete("queue_status", &[("discord_id", eq(discord_id))]).await?;
     }
 
     Ok(())

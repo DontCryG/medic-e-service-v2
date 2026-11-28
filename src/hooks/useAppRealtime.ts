@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useQueryClient, QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { dutyKeys } from '@/pages/DutySystem/hooks/useDutyQueries';
-import { cleanupAllExpiredBreaks } from '@/pages/DutySystem/hooks/useDutyMutations';
 import { useAuthStore } from '@/store/authStore';
 import { create } from 'zustand';
 
@@ -16,38 +15,35 @@ export const useRealtimeStore = create<RealtimeStore>((set) => ({
   setIsConnected: (connected: boolean) => set({ isConnected: connected })
 }));
 
-export const broadcastForceSync = () => {
-  const channel = supabase.getChannels().find(c => c.topic === 'realtime:rt_broadcast');
-  if (channel && channel.state === 'joined') {
-    channel.send({ type: 'broadcast', event: 'force_sync', payload: {} });
-  }
-};
-
-export const broadcastForceReload = () => {
-  const channel = supabase.getChannels().find(c => c.topic === 'realtime:rt_broadcast');
-  if (channel && channel.state === 'joined') {
-    channel.send({ type: 'broadcast', event: 'force_reload', payload: { by: 'admin', at: new Date().toISOString() } });
-  }
-};
-
 // Singleton channel references & active query client
 type RealtimeChannel = ReturnType<typeof supabase.channel>;
 let dutyQueueChannel: RealtimeChannel | null = null;
 let usersAuthChannel: RealtimeChannel | null = null;
 let operationsChannel: RealtimeChannel | null = null;
-let broadcastChannel: RealtimeChannel | null = null;
 let activeQueryClient: QueryClient | null = null;
+
+function teardownGlobalRealtimeChannels() {
+  for (const ch of [dutyQueueChannel, usersAuthChannel, operationsChannel]) {
+    if (ch) {
+      supabase.removeChannel(ch);
+    }
+  }
+  dutyQueueChannel = null;
+  usersAuthChannel = null;
+  operationsChannel = null;
+  useRealtimeStore.getState().setIsConnected(false);
+}
 
 export function initGlobalRealtimeChannels(queryClient: QueryClient) {
   activeQueryClient = queryClient;
 
-  const invalidate = (queryKey: any[]) => {
+  const invalidate = (queryKey: readonly unknown[]) => {
     if (activeQueryClient) {
-      activeQueryClient.invalidateQueries({ queryKey });
+      activeQueryClient.invalidateQueries({ queryKey: [...queryKey] });
     }
   };
 
-  // 1. Duty & Queue Channel (max 5 tables)
+  // 1. Duty & Queue Channel
   const existingDQ = supabase.getChannels().find(c => c.topic === 'realtime:rt_duty_queue');
   if (!dutyQueueChannel || (dutyQueueChannel.state !== 'joined' && dutyQueueChannel.state !== 'joining')) {
     if (existingDQ) {
@@ -85,7 +81,7 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
     }
   }
 
-  // 2. Users & Positions & Notifications Channel (3 tables)
+  // 2. Users & Positions & Notifications Channel
   const existingUA = supabase.getChannels().find(c => c.topic === 'realtime:rt_users_auth');
   if (!usersAuthChannel || (usersAuthChannel.state !== 'joined' && usersAuthChannel.state !== 'joining')) {
     if (existingUA) {
@@ -116,6 +112,8 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
               useAuthStore.getState().login({
                 discord_id: data.discord_id,
                 ic_name: data.ic_name,
+                ic_phone: data.ic_phone ?? currentUser.ic_phone,
+                avatar_url: data.avatar_url ?? currentUser.avatar_url,
                 position_id: data.position_id,
                 role: data.role,
                 position: Array.isArray(data.positions) ? data.positions[0] : data.positions
@@ -134,7 +132,7 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
     }
   }
 
-  // 3. Operations Channel (Leave, 1 table)
+  // 3. Operations Channel (Leave)
   const existingOp = supabase.getChannels().find(c => c.topic === 'realtime:rt_operations');
   if (!operationsChannel || (operationsChannel.state !== 'joined' && operationsChannel.state !== 'joining')) {
     if (existingOp) {
@@ -155,48 +153,23 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
         .subscribe();
     }
   }
-
-  // 4. Broadcast Channel
-  const existingBC = supabase.getChannels().find(c => c.topic === 'realtime:rt_broadcast');
-  if (!broadcastChannel || (broadcastChannel.state !== 'joined' && broadcastChannel.state !== 'joining')) {
-    if (existingBC) {
-      if (existingBC.state === 'joined' || existingBC.state === 'joining') {
-        broadcastChannel = existingBC;
-      } else {
-        supabase.removeChannel(existingBC);
-        broadcastChannel = null;
-      }
-    }
-    if (!broadcastChannel || broadcastChannel.state === 'closed' || broadcastChannel.state === 'errored') {
-      broadcastChannel = supabase
-        .channel('rt_broadcast')
-        .on('broadcast', { event: 'force_reload' }, () => {
-          window.location.reload();
-        })
-        .subscribe();
-    }
-  }
 }
 
 /**
  * Enterprise Consolidated Realtime Manager
- * Runs persistent multiplexed domain-scoped channels across the application session.
+ * Runs persistent multiplexed domain-scoped channels while authenticated.
  */
 export function useAppRealtime() {
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
 
   useEffect(() => {
-    initGlobalRealtimeChannels(queryClient);
+    if (!user) {
+      teardownGlobalRealtimeChannels();
+      return;
+    }
 
-    // Watchdog for expired breaks every 15s
-    const breakSweepInterval = setInterval(() => {
-      cleanupAllExpiredBreaks().then((count) => {
-        if (count > 0 && activeQueryClient) {
-          activeQueryClient.invalidateQueries({ queryKey: dutyKeys.all });
-          activeQueryClient.invalidateQueries({ queryKey: ['queue_users'] });
-        }
-      });
-    }, 15000);
+    initGlobalRealtimeChannels(queryClient);
 
     // Reconnection watchdog on window focus or network recovery
     const handleRecheck = () => {
@@ -210,9 +183,8 @@ export function useAppRealtime() {
     window.addEventListener('focus', handleRecheck);
 
     return () => {
-      clearInterval(breakSweepInterval);
       window.removeEventListener('online', handleRecheck);
       window.removeEventListener('focus', handleRecheck);
     };
-  }, [queryClient]);
+  }, [queryClient, user]);
 }
