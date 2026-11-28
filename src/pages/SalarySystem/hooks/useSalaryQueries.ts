@@ -1,4 +1,5 @@
 ﻿import { useQuery } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
 import { fetchAllRows } from '@/utils/supabasePagination';
@@ -50,11 +51,13 @@ export function useSalaryData(startDate: Date, endDate: Date) {
         .eq('status', 'completed');
       const logs = await fetchAllRows(logsQuery);
 
+      const startDayStr = format(startDate, 'yyyy-MM-dd');
+      const endDayStr = format(endDate, 'yyyy-MM-dd');
       const leaveQuery = supabase
         .from('leave_requests')
         .select('*')
-        .gte('start_date', startDate.toISOString())
-        .lte('start_date', endDate.toISOString());
+        .lte('start_date', endDayStr)
+        .gte('end_date', startDayStr);
       const leaveLogs = await fetchAllRows(leaveQuery);
 
       const queueQuery = supabase

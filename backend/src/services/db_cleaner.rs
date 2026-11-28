@@ -156,9 +156,12 @@ async fn clean_stale_shifts(db: &Db, max_hours: i64) -> Result<usize, AppError> 
 
     let mut closed_count = 0;
     for s in stale_sessions {
-        // Cap duty duration at max_hours
+        // Cap duty duration at max_hours and never past the 15-min break deadline
         let end_time = s.clock_in + ChronoDuration::hours(max_hours);
-        let capped_end = if end_time < now { end_time } else { now };
+        let mut capped_end = if end_time < now { end_time } else { now };
+        if let Some(break_start) = s.last_break_start {
+            capped_end = capped_end.min(break_start + crate::duty_logic::max_break());
+        }
 
         match duty::close_session(db, &s, capped_end, "in.(on_duty,on_break)").await {
             Ok(Some(_)) => {

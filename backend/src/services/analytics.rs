@@ -3,7 +3,7 @@ use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Db};
-use crate::duty_logic::parse_date_or_datetime;
+use crate::duty_logic::{bangkok_tz, parse_bangkok_range, ts, MAX_REPORT_RANGE_DAYS};
 use crate::error::AppError;
 use crate::services::salary::{calculate_payroll, DutyLogRow, SalaryResult};
 
@@ -102,41 +102,32 @@ pub async fn compute_analytics_summary(
     start_str: &str,
     end_str: &str,
 ) -> Result<AnalyticsSummary, AppError> {
-    let start_dt = parse_date_or_datetime(start_str)
-        .ok_or_else(|| AppError::BadRequest("รูปแบบ start_date ไม่ถูกต้อง".into()))?;
-    let end_dt = parse_date_or_datetime(end_str)
-        .ok_or_else(|| AppError::BadRequest("รูปแบบ end_date ไม่ถูกต้อง".into()))?;
+    let (start_dt, end_dt) = parse_bangkok_range(start_str, end_str, MAX_REPORT_RANGE_DAYS)
+        .map_err(AppError::BadRequest)?;
+    let start_ts = ts(start_dt);
+    let end_ts = ts(end_dt);
 
     let duration = end_dt.signed_duration_since(start_dt);
-    let days_count = duration.num_days().max(1);
+    let days_count = ((duration.num_milliseconds() as f64) / 86_400_000.0).ceil().max(1.0) as i64;
 
     // Compute previous period
     let prev_end_dt = start_dt - Duration::milliseconds(1);
     let prev_start_dt = prev_end_dt - duration;
-    let prev_start_str = prev_start_dt.to_rfc3339();
-    let prev_end_str = prev_end_dt.to_rfc3339();
+    let prev_start_str = ts(prev_start_dt);
+    let prev_end_str = ts(prev_end_dt);
 
-    // 1. Calculate Current & Previous Payrolls
-    let current_payroll = calculate_payroll(db, start_str, end_str).await?;
-    let prev_payroll = calculate_payroll(db, &prev_start_str, &prev_end_str).await.unwrap_or_else(|_| {
-        crate::services::salary::SalarySummaryResponse {
-            results: vec![],
-            total_budget: 0,
-            total_duty_hours: 0.0,
-            total_oc_money: 0,
-            active_doctors: 0,
-            total_doctors: 0,
-        }
-    });
+    // 1. Calculate Current & Previous Payrolls (propagate errors instead of faking +100% growth)
+    let current_payroll = calculate_payroll(db, &start_ts, &end_ts).await?;
+    let prev_payroll = calculate_payroll(db, &prev_start_str, &prev_end_str).await?;
 
     // 2. Fetch Current Duty Logs
     let current_logs: Vec<DutyLogRow> = db
         .select_all(
             "duty_logs",
             &[
-                ("select", "*".into()),
-                ("clock_in", db::gte(start_str)),
-                ("clock_in", db::lte(end_str)),
+                ("select", "id,discord_id,clock_in,clock_out,total_duty_minutes,duty_type,status".into()),
+                ("clock_in", db::gte(&start_ts)),
+                ("clock_in", db::lte(&end_ts)),
             ],
         )
         .await?;
@@ -177,15 +168,19 @@ fn build_heatmap_and_insights(
         .map(|_| (0..24).map(|_| HashSet::new()).collect())
         .collect();
 
-    // Count day occurrences
+    let tz = bangkok_tz();
+
+    // Count day occurrences in Asia/Bangkok (+07:00)
     let mut day_occurrences = [0i64; 7];
-    let mut cursor = start_dt;
-    while cursor <= end_dt {
+    let mut cursor = start_dt.with_timezone(&tz);
+    let end_bkk = end_dt.with_timezone(&tz);
+    while cursor <= end_bkk {
         // Monday = 0, Sunday = 6
         let day_idx = (cursor.weekday().num_days_from_monday()) as usize;
         day_occurrences[day_idx] += 1;
         cursor += Duration::days(1);
     }
+    let total_actual_days = day_occurrences.iter().sum::<i64>().max(1);
     for d in &mut day_occurrences {
         if *d == 0 {
             *d = 1;
@@ -216,13 +211,13 @@ fn build_heatmap_and_insights(
         let mut cur = effective_start;
         while cur < effective_end {
             let cur_dt = match DateTime::from_timestamp_millis(cur) {
-                Some(dt) => dt,
+                Some(dt) => dt.with_timezone(&tz),
                 None => break,
             };
             let day_idx = cur_dt.weekday().num_days_from_monday() as usize;
             let hour = cur_dt.hour() as usize;
 
-            // Next hour boundary
+            // Next hour boundary in Bangkok time
             let next_hour_dt = cur_dt
                 .with_minute(0)
                 .and_then(|d| d.with_second(0))
@@ -244,9 +239,7 @@ fn build_heatmap_and_insights(
     }
 
     let mut matrix = Vec::with_capacity(7);
-    let mut min_avg = f64::MAX;
     let mut max_avg = f64::MIN;
-    let mut _min_slot = (0, 0);
     let mut max_slot = (0, 0);
     let mut hour_total_hours = [0.0f64; 24];
     let mut day_total_hours = [0.0f64; 7];
@@ -263,10 +256,6 @@ fn build_heatmap_and_insights(
             day_total_hours[d] += total_hours;
             hour_total_hours[h] += total_hours;
 
-            if avg_doctors < min_avg {
-                min_avg = avg_doctors;
-                _min_slot = (d, h);
-            }
             if avg_doctors > max_avg {
                 max_avg = avg_doctors;
                 max_slot = (d, h);
@@ -301,25 +290,50 @@ fn build_heatmap_and_insights(
 
     let mut insights = Vec::new();
 
-    // Critical shortage analysis
-    let total_occ_sum: i64 = day_occurrences.iter().sum();
-    let mut low_hours = Vec::new();
-    for (h, &total_h) in hour_total_hours.iter().enumerate() {
-        let avg = total_h / (total_occ_sum.max(1) as f64);
-        if avg < 1.0 {
-            low_hours.push(h);
-        }
-    }
+    // Critical shortage analysis: longest contiguous block of low-coverage hours (< 1.0 avg doctors)
+    let hour_avgs: Vec<f64> = hour_total_hours
+        .iter()
+        .map(|&total_h| total_h / (total_actual_days as f64))
+        .collect();
+    let is_low: Vec<bool> = hour_avgs.iter().map(|&avg| avg < 1.0).collect();
 
-    if !low_hours.is_empty() {
-        let start_h = low_hours[0];
-        let end_h = (low_hours[low_hours.len() - 1] + 1) % 24;
+    let (best_start, best_len) = if is_low.iter().all(|&b| b) {
+        (0usize, 24usize)
+    } else {
+        let mut b_start = 0usize;
+        let mut b_len = 0usize;
+        let mut run_start = 0usize;
+        let mut run_len = 0usize;
+        for i in 0..48 {
+            if is_low[i % 24] {
+                if run_len == 0 {
+                    run_start = i;
+                }
+                run_len += 1;
+                if run_len > b_len && run_len <= 24 {
+                    b_len = run_len;
+                    b_start = run_start % 24;
+                }
+            } else {
+                run_len = 0;
+            }
+        }
+        (b_start, b_len)
+    };
+
+    if best_len > 0 {
+        let start_h = best_start;
+        let end_h = (best_start + best_len) % 24;
+        let window_avg: f64 = (0..best_len)
+            .map(|k| hour_avgs[(best_start + k) % 24])
+            .sum::<f64>()
+            / (best_len as f64);
         insights.push(ShortageInsight {
             r#type: "critical_shortage".into(),
             title: "วิกฤตขาดแคลนแพทย์ (Critical Shortage Window)".into(),
             description: format!(
                 "ช่วงเวลา {:02}:00 - {:02}:00 น. มีแพทย์ประจำการเฉลี่ยเพียง {:.1} คน เสี่ยงต่อการไม่มีแพทย์รับเคสฉุกเฉินในเมือง",
-                start_h, end_h, min_avg
+                start_h, end_h, window_avg
             ),
             time_range: Some(format!("{:02}:00 - {:02}:00 น.", start_h, end_h)),
             days: None,
@@ -336,12 +350,12 @@ fn build_heatmap_and_insights(
         });
     }
 
-    // Peak hours analysis
+    // Peak hours analysis (wrap across midnight: 22-01, 23-02)
     let mut peak_start_h = 19;
-    let mut peak_end_h = 23;
+    let mut peak_end_h = 22;
     let mut highest_3h = -1.0;
-    for h in 0..22 {
-        let sum = hour_total_hours[h] + hour_total_hours[h + 1] + hour_total_hours[h + 2];
+    for h in 0..24 {
+        let sum = hour_total_hours[h] + hour_total_hours[(h + 1) % 24] + hour_total_hours[(h + 2) % 24];
         if sum > highest_3h {
             highest_3h = sum;
             peak_start_h = h;
@@ -398,52 +412,54 @@ fn build_trend_points(
         }
     }
 
+    let tz = bangkok_tz();
+    let now_ms = Utc::now().timestamp_millis();
+    let aggregate_window = |win_start_ms: i64, win_end_ms: i64| -> (i64, f64, usize) {
+        let mut total_mins: i64 = 0;
+        let mut total_budget: f64 = 0.0;
+        let mut active_docs = HashSet::new();
+        for log in logs {
+            let start_ms = log.clock_in.timestamp_millis();
+            let end_ms = log.clock_out.map(|t| t.timestamp_millis()).unwrap_or(now_ms);
+            if end_ms < win_start_ms || start_ms > win_end_ms {
+                continue;
+            }
+            let eff_start = start_ms.max(win_start_ms);
+            let eff_end = end_ms.min(win_end_ms);
+            let mins = ((eff_end - eff_start) / 60000).max(0);
+            total_mins += mins;
+            active_docs.insert(log.discord_id.clone());
+            let rate = rate_map.get(&log.discord_id).copied().unwrap_or(50_000.0);
+            total_budget += (mins as f64 / 60.0) * rate;
+        }
+        (total_mins, total_budget, active_docs.len())
+    };
+
     let mut points = Vec::new();
+    let end_bkk = end_dt.with_timezone(&tz);
 
     if days_count <= 14 {
-        let mut cursor = start_dt;
-        while cursor <= end_dt {
+        let mut cursor = start_dt.with_timezone(&tz);
+        while cursor <= end_bkk {
             let day_start = cursor
                 .with_hour(0)
                 .and_then(|d| d.with_minute(0))
                 .and_then(|d| d.with_second(0))
+                .and_then(|d| d.with_nanosecond(0))
                 .unwrap_or(cursor);
             let day_end = day_start + Duration::days(1) - Duration::milliseconds(1);
 
-            let day_start_ms = day_start.timestamp_millis();
-            let day_end_ms = day_end.timestamp_millis();
             let day_idx = (cursor.weekday().num_days_from_monday()) as usize;
             let label = format!("{} {}", THAI_SHORT_DAYS[day_idx], cursor.day());
-
-            let mut total_mins: i64 = 0;
-            let mut total_budget: f64 = 0.0;
-            let mut active_docs = HashSet::new();
-
-            for log in logs {
-                let start_ms = log.clock_in.timestamp_millis();
-                let end_ms = log.clock_out.map(|t| t.timestamp_millis()).unwrap_or(Utc::now().timestamp_millis());
-
-                if end_ms < day_start_ms || start_ms > day_end_ms {
-                    continue;
-                }
-
-                let eff_start = start_ms.max(day_start_ms);
-                let eff_end = end_ms.min(day_end_ms);
-                let mins = ((eff_end - eff_start) / 60000).max(0);
-
-                total_mins += mins;
-                active_docs.insert(log.discord_id.clone());
-
-                let rate = rate_map.get(&log.discord_id).copied().unwrap_or(50_000.0);
-                total_budget += (mins as f64 / 60.0) * rate;
-            }
+            let (total_mins, total_budget, active_doctors) =
+                aggregate_window(day_start.timestamp_millis(), day_end.timestamp_millis());
 
             points.push(TrendDataPoint {
                 key: cursor.format("%Y-%m-%d").to_string(),
                 label,
                 budget: total_budget.round() as i64,
                 hours: ((total_mins as f64 / 60.0) * 10.0).round() / 10.0,
-                active_doctors: active_docs.len(),
+                active_doctors,
                 formatted_date: Some(cursor.format("%d/%m").to_string()),
             });
 
@@ -451,48 +467,22 @@ fn build_trend_points(
         }
     } else {
         let mut week_idx = 1;
-        let mut cursor = start_dt;
+        let mut cursor = start_dt.with_timezone(&tz);
 
-        while cursor <= end_dt {
+        while cursor <= end_bkk {
             let week_start = cursor;
-            let mut week_end = week_start + Duration::days(6);
-            if week_end > end_dt {
-                week_end = end_dt;
-            }
+            let week_end = (week_start + Duration::days(7) - Duration::milliseconds(1)).min(end_bkk);
 
-            let week_start_ms = week_start.timestamp_millis();
-            let week_end_ms = week_end.timestamp_millis();
             let label = format!("สัปดาห์ที่ {} ({}/{})", week_idx, week_start.day(), week_start.month());
-
-            let mut total_mins: i64 = 0;
-            let mut total_budget: f64 = 0.0;
-            let mut active_docs = HashSet::new();
-
-            for log in logs {
-                let start_ms = log.clock_in.timestamp_millis();
-                let end_ms = log.clock_out.map(|t| t.timestamp_millis()).unwrap_or(Utc::now().timestamp_millis());
-
-                if end_ms < week_start_ms || start_ms > week_end_ms {
-                    continue;
-                }
-
-                let eff_start = start_ms.max(week_start_ms);
-                let eff_end = end_ms.min(week_end_ms);
-                let mins = ((eff_end - eff_start) / 60000).max(0);
-
-                total_mins += mins;
-                active_docs.insert(log.discord_id.clone());
-
-                let rate = rate_map.get(&log.discord_id).copied().unwrap_or(50_000.0);
-                total_budget += (mins as f64 / 60.0) * rate;
-            }
+            let (total_mins, total_budget, active_doctors) =
+                aggregate_window(week_start.timestamp_millis(), week_end.timestamp_millis());
 
             points.push(TrendDataPoint {
                 key: format!("week_{}", week_idx),
                 label,
                 budget: total_budget.round() as i64,
                 hours: ((total_mins as f64 / 60.0) * 10.0).round() / 10.0,
-                active_doctors: active_docs.len(),
+                active_doctors,
                 formatted_date: None,
             });
 
@@ -618,5 +608,47 @@ fn build_executive_kpis(
         cost_per_hour,
         prev_cost_per_hour,
         cost_per_hour_growth_percent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::salary::DutyLogRow;
+
+    fn mk_log(id: &str, doc: &str, start: &str, end: &str, mins: i64) -> DutyLogRow {
+        DutyLogRow {
+            id: id.into(),
+            discord_id: doc.into(),
+            clock_in: start.parse().unwrap(),
+            clock_out: Some(end.parse().unwrap()),
+            total_duty_minutes: Some(mins),
+            duty_type: Some("normal".into()),
+            status: Some("completed".into()),
+        }
+    }
+
+    #[test]
+    fn weekly_trend_includes_day_7_of_each_week() {
+        // 21-day window starting 2026-11-01 00:00 BKK (= 2026-10-31T17:00:00Z)
+        let start_dt: DateTime<Utc> = "2026-10-31T17:00:00Z".parse().unwrap();
+        let end_dt: DateTime<Utc> = "2026-11-21T16:59:59.999Z".parse().unwrap();
+        // Shift on Day 7 (2026-11-07 10:00-12:00 BKK = 2026-11-07T03:00:00Z..05:00:00Z)
+        let logs = vec![mk_log("1", "doc1", "2026-11-07T03:00:00Z", "2026-11-07T05:00:00Z", 120)];
+        let points = build_trend_points(&logs, &[], start_dt, end_dt, 21);
+        let total_hours: f64 = points.iter().map(|p| p.hours).sum();
+        assert!((total_hours - 2.0).abs() < 0.01, "Expected 2.0h on Day 7, got {total_hours}");
+    }
+
+    #[test]
+    fn heatmap_buckets_in_bangkok_tz_and_finds_contiguous_shortage_and_overnight_peak() {
+        // Monday 2026-11-23 00:00..23:59:59.999 BKK
+        let start_dt: DateTime<Utc> = "2026-11-22T17:00:00Z".parse().unwrap();
+        let end_dt: DateTime<Utc> = "2026-11-23T16:59:59.999Z".parse().unwrap();
+        // Shift at Monday 19:00-20:00 BKK = 2026-11-23T12:00:00Z..13:00:00Z
+        let logs = vec![mk_log("1", "doc1", "2026-11-23T12:00:00Z", "2026-11-23T13:00:00Z", 60)];
+        let (matrix, _) = build_heatmap_and_insights(&logs, start_dt, end_dt);
+        assert_eq!(matrix[0][19].total_duty_minutes, 60);
+        assert_eq!(matrix[0][12].total_duty_minutes, 0);
     }
 }

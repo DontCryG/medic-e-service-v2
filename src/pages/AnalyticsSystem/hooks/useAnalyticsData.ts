@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
 import { fetchAllRows } from '@/utils/supabasePagination';
@@ -82,12 +83,14 @@ export function useAnalyticsData(
         .lte('clock_in', current.end.toISOString());
       const currentLogs = await fetchAllRows(currentLogsQuery);
 
-      // 4. Current Period Leave Requests
+      // 4. Current Period Leave Requests (overlap check using local calendar dates)
+      const curStartDay = format(current.start, 'yyyy-MM-dd');
+      const curEndDay = format(current.end, 'yyyy-MM-dd');
       const currentLeaveQuery = supabase
         .from('leave_requests')
         .select('*')
-        .gte('start_date', current.start.toISOString())
-        .lte('start_date', current.end.toISOString());
+        .lte('start_date', curEndDay)
+        .gte('end_date', curStartDay);
       const currentLeave = await fetchAllRows(currentLeaveQuery);
 
       // 5. Current Period Queue Manager Logs
@@ -106,11 +109,13 @@ export function useAnalyticsData(
         .lte('clock_in', previous.end.toISOString());
       const prevLogs = await fetchAllRows(prevLogsQuery);
 
+      const prevStartDay = format(previous.start, 'yyyy-MM-dd');
+      const prevEndDay = format(previous.end, 'yyyy-MM-dd');
       const prevLeaveQuery = supabase
         .from('leave_requests')
         .select('*')
-        .gte('start_date', previous.start.toISOString())
-        .lte('start_date', previous.end.toISOString());
+        .lte('start_date', prevEndDay)
+        .gte('end_date', prevStartDay);
       const prevLeave = await fetchAllRows(prevLeaveQuery);
 
       const prevQueueQuery = supabase

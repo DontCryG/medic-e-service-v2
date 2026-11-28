@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { 
@@ -23,8 +24,6 @@ interface HistoryModalProps {
 
 export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
   const [activeTab, setActiveTab] = useState<'manager' | 'summary'>('manager');
-  const [managerLogs, setManagerLogs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
 
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
@@ -63,37 +62,30 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
     }
   }, [isOpen, activeTab]);
 
-  const fetchLogs = async () => {
-    setLoading(true);
-    try {
+  const { data: managerLogs = [], isLoading: loading } = useQuery({
+    queryKey: ['queue_manager_history', startDate?.toISOString() ?? 'all', endDate?.toISOString() ?? 'all'],
+    enabled: isOpen,
+    queryFn: async () => {
       let managerQuery = supabase
         .from('queue_manager_logs')
         .select(`*, users (ic_name, avatar_url)`)
         .order('start_time', { ascending: false });
 
       if (startDate && endDate) {
+        const endInclusive = new Date(endDate);
+        endInclusive.setHours(23, 59, 59, 999);
         managerQuery = managerQuery
           .gte('start_time', startDate.toISOString())
-          .lte('start_time', endDate.toISOString());
+          .lte('start_time', endInclusive.toISOString());
       } else {
         managerQuery = managerQuery.limit(150);
       }
 
       const { data, error } = await managerQuery;
       if (error) throw error;
-      setManagerLogs(data || []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!isOpen) return;
-    fetchLogs();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, activeTab, startDate, endDate]);
+      return data || [];
+    },
+  });
 
   const summaryData = useMemo(() => {
     const summaryMap: Record<string, any> = {};
@@ -320,7 +312,15 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                 <span className="text-[11px] font-semibold text-slate-500">ตั้งแต่</span>
                 <DatePicker 
                   selected={startDate} 
-                  onChange={setStartDate} 
+                  onChange={(d: Date | null) => {
+                    if (d) {
+                      const s = new Date(d);
+                      s.setHours(0, 0, 0, 0);
+                      setStartDate(s);
+                    } else {
+                      setStartDate(null);
+                    }
+                  }} 
                   selectsStart 
                   startDate={startDate} 
                   endDate={endDate} 
@@ -333,7 +333,15 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                 <span className="text-[11px] font-semibold text-slate-500">ถึง</span>
                 <DatePicker 
                   selected={endDate} 
-                  onChange={setEndDate} 
+                  onChange={(d: Date | null) => {
+                    if (d) {
+                      const e = new Date(d);
+                      e.setHours(23, 59, 59, 999);
+                      setEndDate(e);
+                    } else {
+                      setEndDate(null);
+                    }
+                  }} 
                   selectsEnd 
                   startDate={startDate} 
                   endDate={endDate} 
@@ -464,7 +472,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {summaryData.length > 0 ? summaryData.map((data: any, idx: number) => {
-                      const percent = Math.min(100, Math.round((data.total_manager_mins / maxManagerMins) * 100));
+                      const percent = Math.min(100, Math.round((data.total_manager_mins / Math.max(maxManagerMins, 1)) * 100));
                       return (
                         <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
                           <td className="px-4 py-3 text-center">

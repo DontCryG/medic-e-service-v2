@@ -118,6 +118,9 @@ export function computeHeatmapMatrix(
     cursor.setDate(cursor.getDate() + 1);
   }
 
+  // Keep true total days in the period BEFORE clamping 0-count weekdays to 1
+  const totalActualDays = Math.max(1, dayOccurrences.reduce((a, b) => a + b, 0));
+
   // Ensure minimum divisor is 1 to avoid divide by zero
   for (let d = 0; d < 7; d++) {
     if (dayOccurrences[d] === 0) dayOccurrences[d] = 1;
@@ -219,22 +222,45 @@ export function computeHeatmapMatrix(
   const insights: ShortageInsight[] = [];
 
   // 1. Critical Shortage Analysis
-  // Find the longest block of consecutive hours across the week where average doctors < 1.0
-  const lowCoverageHours: number[] = [];
-  for (let h = 0; h < 24; h++) {
-    const avgAcrossWeek = hourTotalHours[h] / (dayOccurrences.reduce((a, b) => a + b, 0) || 7);
-    if (avgAcrossWeek < 1.0) {
-      lowCoverageHours.push(h);
+  // Find the longest block of consecutive hours across the period where average doctors < 1.0
+  const hourAvgDoctors: number[] = Array.from({ length: 24 }, (_, h) => hourTotalHours[h] / totalActualDays);
+  const isLow = hourAvgDoctors.map((avg) => avg < 1.0);
+
+  let bestStart = -1;
+  let bestLen = 0;
+  if (isLow.every(Boolean)) {
+    bestStart = 0;
+    bestLen = 24;
+  } else {
+    // Scan doubled circle to handle midnight-wrapping contiguous shortage blocks
+    let runStart = -1;
+    let runLen = 0;
+    for (let i = 0; i < 48; i++) {
+      if (isLow[i % 24]) {
+        if (runLen === 0) runStart = i;
+        runLen++;
+        if (runLen > bestLen && runLen <= 24) {
+          bestLen = runLen;
+          bestStart = runStart % 24;
+        }
+      } else {
+        runLen = 0;
+      }
     }
   }
 
-  if (lowCoverageHours.length > 0) {
-    const startHour = lowCoverageHours[0];
-    const endHour = (lowCoverageHours[lowCoverageHours.length - 1] + 1) % 24;
+  if (bestLen > 0) {
+    const startHour = bestStart;
+    const endHour = (bestStart + bestLen) % 24;
+    let windowAvgSum = 0;
+    for (let k = 0; k < bestLen; k++) {
+      windowAvgSum += hourAvgDoctors[(bestStart + k) % 24];
+    }
+    const windowAvg = Math.round((windowAvgSum / bestLen) * 10) / 10;
     insights.push({
       type: 'critical_shortage',
       title: 'วิกฤตขาดแคลนแพทย์ (Critical Shortage Window)',
-      description: `ช่วงเวลา ${startHour.toString().padStart(2, '0')}:00 - ${endHour.toString().padStart(2, '0')}:00 น. มีแพทย์ประจำการเฉลี่ยเพียง ${minAvg} คน เสี่ยงต่อการไม่มีแพทย์รับเคสฉุกเฉินในเมือง`,
+      description: `ช่วงเวลา ${startHour.toString().padStart(2, '0')}:00 - ${endHour.toString().padStart(2, '0')}:00 น. มีแพทย์ประจำการเฉลี่ยเพียง ${windowAvg} คน เสี่ยงต่อการไม่มีแพทย์รับเคสฉุกเฉินในเมือง`,
       timeRange: `${startHour.toString().padStart(2, '0')}:00 - ${endHour.toString().padStart(2, '0')}:00 น.`,
       severity: 'danger'
     });
@@ -247,13 +273,13 @@ export function computeHeatmapMatrix(
     });
   }
 
-  // 2. Peak Hours Analysis
-  // Find top hours
+  // 2. Peak Hours Analysis (wrap across midnight 22:00-01:00, 23:00-02:00)
   let peakStartHour = 19;
-  let peakEndHour = 23;
+  let peakEndHour = 22;
   let highest3HourAvg = -1;
-  for (let h = 0; h < 22; h++) {
-    const threeHourSum = (hourTotalHours[h] + hourTotalHours[h + 1] + hourTotalHours[h + 2]);
+  for (let h = 0; h < 24; h++) {
+    const threeHourSum =
+      hourTotalHours[h] + hourTotalHours[(h + 1) % 24] + hourTotalHours[(h + 2) % 24];
     if (threeHourSum > highest3HourAvg) {
       highest3HourAvg = threeHourSum;
       peakStartHour = h;

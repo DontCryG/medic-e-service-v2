@@ -116,38 +116,48 @@ export function calculateSalary(
     
     // Calculate total minutes
     let totalMinutes = logs.reduce((sum, log) => sum + (log.total_duty_minutes || 0), 0);
-    
+
+    // Track days already credited via materialized queue_manager_bonus duty_logs so we never double-count
+    const qmBonusDaysCredited = new Set<string>();
+    const toLocalDayKey = (iso: string) => {
+      const d = new Date(iso);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
     // Check for 7-day bonus
-    const daysWorked = new Set(logs.map(log => {
-      const d = new Date(log.clock_in);
-      return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    }));
-    
+    const daysWorked = new Set<string>();
+    logs.forEach(log => {
+      const dayKey = toLocalDayKey(log.clock_in);
+      if (log.duty_type === 'queue_manager_bonus') {
+        qmBonusDaysCredited.add(dayKey);
+      }
+      daysWorked.add(dayKey);
+    });
+
     // Check if they have any APPROVED leaves in this period
     const hasLeaves = (userLeaves[user.discord_id] || []).some(
       leave => leave.status === 'approved'
     );
-    
+
     // Only give the bonus if they worked 7 days AND have no approved leaves
     const bonus7DayHours = settings.bonus_7day_hours !== undefined ? Number(settings.bonus_7day_hours) : 3;
     if (daysWorked.size >= 7 && !hasLeaves) {
-      totalMinutes += bonus7DayHours * 60; 
+      totalMinutes += bonus7DayHours * 60;
     }
 
-    // Check for Queue Manager Bonus
+    // Check for Queue Manager Bonus (skip days already credited in duty_logs)
     const qmLogs = userQueueManager[user.discord_id] || [];
     const qmDailyMins: Record<string, number> = {};
     qmLogs.forEach(log => {
-      const d = new Date(log.start_time);
-      const dayKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      const dayKey = toLocalDayKey(log.start_time);
       qmDailyMins[dayKey] = (qmDailyMins[dayKey] || 0) + (log.duration_minutes || 0);
     });
 
     const qmMinMins = settings.queue_bonus_min_minutes !== undefined ? Number(settings.queue_bonus_min_minutes) : 120;
     const qmBonusHours = settings.queue_bonus_hours !== undefined ? Number(settings.queue_bonus_hours) : 2;
 
-    Object.values(qmDailyMins).forEach(mins => {
-      if (mins >= qmMinMins) {
+    Object.entries(qmDailyMins).forEach(([dayKey, mins]) => {
+      if (mins >= qmMinMins && !qmBonusDaysCredited.has(dayKey)) {
         totalMinutes += qmBonusHours * 60;
       }
     });

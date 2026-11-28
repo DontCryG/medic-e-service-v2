@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { format } from 'date-fns';
 import { X, ClipboardList, CalendarDays, Clock, AlertTriangle } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
 import SmartDatePicker from '../../../components/common/SmartDatePicker';
@@ -167,8 +168,8 @@ export default function LeaveRequestModal({ onClose, profile }: LeaveRequestModa
     createLeaveMutation.mutate({
       discord_id: profile.discord_id,
       leave_type: data.leaveType,
-      start_date: data.startDate.toISOString().split('T')[0],
-      end_date: finalEndDate.toISOString().split('T')[0],
+      start_date: format(data.startDate, 'yyyy-MM-dd'),
+      end_date: format(finalEndDate, 'yyyy-MM-dd'),
       reason: data.reason
     }, {
       onSuccess: () => {

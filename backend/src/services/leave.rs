@@ -4,11 +4,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::db;
-use crate::duty_logic::{parse_date_or_datetime, ts};
+use crate::duty_logic::{bangkok_date_key, parse_bangkok_range, ts, MAX_REPORT_RANGE_DAYS};
 use crate::error::AppError;
 use crate::services::audit::log_action;
 use crate::services::discord::notify_leave_event;
 use crate::state::AppState;
+
+pub fn is_valid_leave_type(leave_type: &str) -> bool {
+    matches!(leave_type, "leave" | "vacation" | "resign")
+}
+
+pub fn can_delete_leave(leave: &LeaveRecord, user_id: &str, is_admin: bool) -> Result<(), AppError> {
+    if is_admin {
+        return Ok(());
+    }
+    if leave.discord_id != user_id {
+        return Err(AppError::Forbidden);
+    }
+    if leave.status.as_deref() != Some("pending") {
+        return Err(AppError::Forbidden);
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LeaveRecord {
@@ -33,14 +50,18 @@ pub async fn submit_leave(
     end_str: &str,
     reason: &str,
 ) -> Result<(), AppError> {
-    let start_dt = parse_date_or_datetime(start_str)
-        .ok_or_else(|| AppError::BadRequest("รูปแบบ start_date ไม่ถูกต้อง".into()))?;
-    let end_dt = parse_date_or_datetime(end_str)
-        .ok_or_else(|| AppError::BadRequest("รูปแบบ end_date ไม่ถูกต้อง".into()))?;
-
-    if start_dt > end_dt {
-        return Err(AppError::BadRequest("วันเริ่มต้นต้องมาก่อนวันสิ้นสุด".into()));
+    if !is_valid_leave_type(leave_type) {
+        return Err(AppError::BadRequest("ประเภทการลาไม่ถูกต้อง".into()));
     }
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 1000 {
+        return Err(AppError::BadRequest("กรุณาระบุเหตุผลไม่เกิน 1,000 ตัวอักษร".into()));
+    }
+
+    let (start_dt, end_dt) = parse_bangkok_range(start_str, end_str, MAX_REPORT_RANGE_DAYS)
+        .map_err(AppError::BadRequest)?;
+    let start_day = bangkok_date_key(start_dt);
+    let end_day = bangkok_date_key(end_dt);
 
     // 1. Overlapping leave check: look for pending or approved leaves for this user
     let existing_leaves: Vec<LeaveRecord> = st
@@ -50,12 +71,11 @@ pub async fn submit_leave(
             &[
                 ("discord_id", db::eq(discord_id)),
                 ("status", db::neq("rejected")),
-                ("start_date", db::lte(end_str)),
-                ("end_date", db::gte(start_str)),
+                ("start_date", db::lte(&end_day)),
+                ("end_date", db::gte(&start_day)),
             ],
         )
-        .await
-        .unwrap_or_default();
+        .await?;
 
     if !existing_leaves.is_empty() {
         return Err(AppError::Conflict("คุณมีคำขอลาที่ทับซ้อนกับช่วงเวลานี้อยู่แล้ว".into()));
@@ -65,8 +85,8 @@ pub async fn submit_leave(
     let body = json!({
         "discord_id": discord_id,
         "leave_type": leave_type,
-        "start_date": ts(start_dt),
-        "end_date": ts(end_dt),
+        "start_date": start_day,
+        "end_date": end_day,
         "reason": reason,
         "status": "pending",
         "created_at": ts(now)
@@ -139,6 +159,13 @@ pub async fn review_leave(
         None => return Err(AppError::BadRequest("ไม่พบใบลาที่ระบุ".into())),
     };
 
+    if leave.discord_id == admin_id {
+        return Err(AppError::Forbidden);
+    }
+    if leave.status.as_deref() != Some("pending") {
+        return Err(AppError::Conflict("ใบลานี้ได้รับการพิจารณาไปแล้ว".into()));
+    }
+
     let now = Utc::now();
     let update_body = json!({
         "status": new_status,
@@ -146,7 +173,28 @@ pub async fn review_leave(
         "admin_comment": admin_comment,
     });
 
-    st.db.update("leave_requests", &[("id", db::eq(request_id))], &update_body).await?;
+    let updated = st
+        .db
+        .update(
+            "leave_requests",
+            &[("id", db::eq(request_id)), ("status", db::eq("pending"))],
+            &update_body,
+        )
+        .await?;
+    if updated == 0 {
+        return Err(AppError::Conflict("ใบลานี้ได้รับการพิจารณาไปแล้ว".into()));
+    }
+
+    // Revoke active role immediately when a resignation request is approved
+    if new_status == "approved" && leave.leave_type == "resign" {
+        let resign_body = json!({
+            "role": "resigned",
+            "position_id": serde_json::Value::Null
+        });
+        st.db
+            .update("users", &[("discord_id", db::eq(&leave.discord_id))], &resign_body)
+            .await?;
+    }
 
     // In-app notification to requester
     let notif_title = if new_status == "approved" {
@@ -229,11 +277,22 @@ pub async fn delete_leave(
         None => return Err(AppError::BadRequest("ไม่พบใบลาที่ระบุ".into())),
     };
 
-    if !is_admin && leave.discord_id != user_id {
-        return Err(AppError::Forbidden);
-    }
+    can_delete_leave(leave, user_id, is_admin)?;
 
-    st.db.delete("leave_requests", &[("id", db::eq(request_id))]).await?;
+    if is_admin {
+        st.db.delete("leave_requests", &[("id", db::eq(request_id))]).await?;
+    } else {
+        let deleted = st
+            .db
+            .delete(
+                "leave_requests",
+                &[("id", db::eq(request_id)), ("status", db::eq("pending"))],
+            )
+            .await?;
+        if deleted == 0 {
+            return Err(AppError::Conflict("ไม่สามารถลบใบลาที่พิจารณาแล้วได้".into()));
+        }
+    }
 
     log_action(
         &st.db,
@@ -246,4 +305,41 @@ pub async fn delete_leave(
     ).await;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_leave_type_allows_only_known_types() {
+        assert!(is_valid_leave_type("leave"));
+        assert!(is_valid_leave_type("vacation"));
+        assert!(is_valid_leave_type("resign"));
+        assert!(!is_valid_leave_type("sick"));
+        assert!(!is_valid_leave_type(""));
+        assert!(!is_valid_leave_type("admin_override"));
+    }
+
+    #[test]
+    fn non_admin_can_only_delete_own_pending_leave() {
+        let approved = LeaveRecord {
+            id: "1".into(),
+            discord_id: "111".into(),
+            leave_type: "leave".into(),
+            start_date: "2026-11-20".into(),
+            end_date: "2026-11-21".into(),
+            reason: "errand".into(),
+            status: Some("approved".into()),
+            approved_by: Some("Boss".into()),
+            admin_comment: None,
+            created_at: None,
+        };
+        let pending = LeaveRecord { status: Some("pending".into()), ..approved.clone() };
+
+        assert!(can_delete_leave(&approved, "111", false).is_err());
+        assert!(can_delete_leave(&pending, "111", false).is_ok());
+        assert!(can_delete_leave(&pending, "222", false).is_err());
+        assert!(can_delete_leave(&approved, "999", true).is_ok());
+    }
 }
