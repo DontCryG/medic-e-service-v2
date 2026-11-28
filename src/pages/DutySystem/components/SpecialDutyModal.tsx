@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { useUsers } from '@/hooks/useUsers';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import { X, Award } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
@@ -26,6 +27,7 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
   const queryClient = useQueryClient();
   const { data: usersData } = useUsers();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  useEscapeKey(onClose);
 
   const users = useMemo(
     () =>

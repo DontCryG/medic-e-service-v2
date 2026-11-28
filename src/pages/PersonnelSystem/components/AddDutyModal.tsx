@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, CalendarPlus, Clock } from 'lucide-react';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { api } from '@/lib/api';
 import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,6 +34,7 @@ export default function AddDutyModal({
 }) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeKey(onClose);
 
   const { control, handleSubmit, watch, formState: { errors } } = useForm<DutyFormValues>({
     resolver: zodResolver(dutySchema),

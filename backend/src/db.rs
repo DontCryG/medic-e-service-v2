@@ -38,6 +38,24 @@ pub fn not_in(v: &str) -> String {
     format!("not.in.({v})")
 }
 
+pub fn is_missing_table_error(status: StatusCode, text: &str) -> bool {
+    if status == StatusCode::NOT_FOUND {
+        return true;
+    }
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(str::to_owned))
+        .is_some_and(|code| matches!(code.as_str(), "PGRST205" | "42P01"))
+}
+
+pub fn default_order_column(table: &str) -> &'static str {
+    match table {
+        "users" | "queue_status" => "discord_id.asc",
+        "system_settings" => "key.asc",
+        _ => "id.asc",
+    }
+}
+
 pub fn map_postgrest_error(status: StatusCode, text: &str) -> AppError {
     if let Ok(v) = serde_json::from_str::<Value>(text) {
         if v.get("code").and_then(|c| c.as_str()) == Some("23505") {
@@ -100,7 +118,7 @@ impl Db {
             }
             let mut page_query: Vec<(&str, String)> = query.to_vec();
             if !has_order {
-                page_query.push(("order", "id.asc".into()));
+                page_query.push(("order", default_order_column(table).into()));
             }
             page_query.push(("limit", page_size.to_string()));
             page_query.push(("offset", offset.to_string()));
@@ -188,6 +206,37 @@ impl Db {
         }
         Ok(parse_content_range_total(content_range.as_deref()))
     }
+
+    /// Bulk delete on an optional/legacy table; ignores missing-table 404/PGRST205 errors.
+    pub async fn delete_minimal_if_exists(
+        &self,
+        table: &str,
+        query: &[(&str, String)],
+    ) -> Result<usize, AppError> {
+        let res = self
+            .http
+            .request(Method::DELETE, format!("{}/{}", self.rest_url, table))
+            .query(query)
+            .header("apikey", &self.key)
+            .bearer_auth(&self.key)
+            .header("Prefer", "return=minimal,count=exact")
+            .send()
+            .await?;
+        let status = res.status();
+        let content_range = res
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let text = res.text().await?;
+        if !status.is_success() {
+            if is_missing_table_error(status, &text) {
+                return Ok(0);
+            }
+            return Err(map_postgrest_error(status, &text));
+        }
+        Ok(parse_content_range_total(content_range.as_deref()))
+    }
 }
 
 fn row_count(v: Value) -> usize {
@@ -216,5 +265,30 @@ mod tests {
         assert_eq!(parse_content_range_total(Some("*/0")), 0);
         assert_eq!(parse_content_range_total(Some("0-0/*")), 0);
         assert_eq!(parse_content_range_total(None), 0);
+    }
+
+    #[test]
+    fn default_order_column_handles_non_id_primary_keys() {
+        assert_eq!(default_order_column("users"), "discord_id.asc");
+        assert_eq!(default_order_column("queue_status"), "discord_id.asc");
+        assert_eq!(default_order_column("system_settings"), "key.asc");
+        assert_eq!(default_order_column("duty_logs"), "id.asc");
+    }
+
+    #[test]
+    fn missing_table_error_detection_matches_only_missing_relations() {
+        assert!(is_missing_table_error(StatusCode::NOT_FOUND, ""));
+        assert!(is_missing_table_error(
+            StatusCode::BAD_REQUEST,
+            r#"{"code":"PGRST205","message":"Could not find the table"}"#
+        ));
+        assert!(is_missing_table_error(
+            StatusCode::BAD_REQUEST,
+            r#"{"code":"42P01","message":"relation does not exist"}"#
+        ));
+        assert!(!is_missing_table_error(
+            StatusCode::CONFLICT,
+            r#"{"code":"23503","message":"foreign key violation"}"#
+        ));
     }
 }

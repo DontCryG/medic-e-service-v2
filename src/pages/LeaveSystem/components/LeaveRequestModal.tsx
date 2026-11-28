@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { X, ClipboardList, CalendarDays, Clock, AlertTriangle } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
 import SmartDatePicker from '../../../components/common/SmartDatePicker';
@@ -48,6 +49,7 @@ interface LeaveRequestModalProps {
 
 export default function LeaveRequestModal({ onClose, profile }: LeaveRequestModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  useEscapeKey(onClose);
   const createLeaveMutation = useCreateLeave();
   const { config } = useAppConfig();
   const vacationMinDays = config.vacation_min_duty_days || 30;

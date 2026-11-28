@@ -5,11 +5,9 @@ use serde::Deserialize;
 
 use crate::auth::AuthUser;
 use crate::duty_logic::{validate_date_range, MAX_REPORT_RANGE_DAYS};
-use crate::error::{ok_with, ApiResponse, AppError};
+use crate::error::{ok_with, ApiResult, AppError};
 use crate::services::analytics::{compute_analytics_summary, AnalyticsSummary};
 use crate::state::AppState;
-
-type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
 
 #[derive(Deserialize)]
 pub struct AnalyticsSummaryReq {

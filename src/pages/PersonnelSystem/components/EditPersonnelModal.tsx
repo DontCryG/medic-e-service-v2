@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X, ShieldAlert, UserCog } from 'lucide-react';
 import { getInitial } from '../utils/personnelUtils';
 import SmartSelect from '../../../components/common/SmartSelect';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { api } from '@/lib/api';
 import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
@@ -29,6 +30,7 @@ export default function EditPersonnelModal({
 }) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeKey(onClose);
 
   const { control, handleSubmit, watch } = useForm<EditFormValues>({
     resolver: zodResolver(editSchema),

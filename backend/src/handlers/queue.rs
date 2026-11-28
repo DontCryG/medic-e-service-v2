@@ -183,17 +183,7 @@ pub async fn update_status(
     let existing_status = existing.and_then(|r| r.status.as_deref());
 
     let caller_is_manager = if target_id != user.discord_id && !user.is_admin() {
-        let caller_rows: Vec<QueueRow> = st
-            .db
-            .select(
-                "queue_status",
-                &[
-                    ("select", "status,manager_start_time".into()),
-                    ("discord_id", eq(&user.discord_id)),
-                ],
-            )
-            .await?;
-        caller_rows.first().and_then(|r| r.status.as_deref()) == Some("manager")
+        is_caller_manager(&st, &user).await?
     } else {
         false
     };
@@ -313,6 +303,36 @@ pub async fn update_status(
     Ok(ok("อัปเดตสถานะคิวสำเร็จ"))
 }
 
+async fn is_caller_manager(st: &AppState, user: &AuthUser) -> Result<bool, AppError> {
+    let caller_rows: Vec<QueueRow> = st
+        .db
+        .select(
+            "queue_status",
+            &[
+                ("select", "status,manager_start_time".into()),
+                ("discord_id", eq(&user.discord_id)),
+            ],
+        )
+        .await?;
+    Ok(caller_rows.first().and_then(|r| r.status.as_deref()) == Some("manager"))
+}
+
+pub fn can_edit_remark(caller_id: &str, is_admin: bool, is_manager: bool, target_id: &str) -> bool {
+    is_admin || is_manager || caller_id == target_id
+}
+
+pub fn can_manage_volunteer_status(
+    is_admin: bool,
+    is_manager: bool,
+    existing_status: Option<&str>,
+    new_status: Option<&str>,
+) -> bool {
+    if is_admin || is_manager {
+        return true;
+    }
+    existing_status != Some("queued") && new_status != Some("queued")
+}
+
 pub async fn update_remark(
     State(st): State<Arc<AppState>>,
     user: AuthUser,
@@ -327,6 +347,15 @@ pub async fn update_remark(
     let remark = req.remark.trim();
     if remark.chars().count() > 200 {
         return Err(AppError::BadRequest("หมายเหตุต้องไม่เกิน 200 ตัวอักษร".into()));
+    }
+
+    let caller_is_manager = if target_id != user.discord_id && !user.is_admin() {
+        is_caller_manager(&st, &user).await?
+    } else {
+        false
+    };
+    if !can_edit_remark(&user.discord_id, user.is_admin(), caller_is_manager, target_id) {
+        return Err(AppError::Forbidden);
     }
 
     st.db
@@ -377,7 +406,7 @@ pub async fn add_volunteer(
 
 pub async fn update_volunteer(
     State(st): State<Arc<AppState>>,
-    _user: AuthUser,
+    user: AuthUser,
     Json(req): Json<UpdateVolunteerReq>,
 ) -> ApiResult<()> {
     let id = req.id.trim();
@@ -390,18 +419,44 @@ pub async fn update_volunteer(
     }
 
     let _qguard = st.queue_lock.lock().await;
+    let mut volunteers = load_volunteers(&st).await?;
+    let Some(existing_status) = volunteers
+        .iter()
+        .find(|x| x.get("id").and_then(|s| s.as_str()) == Some(id))
+        .map(|v| v.get("status").and_then(|s| s.as_str()).map(str::to_owned))
+    else {
+        return Err(AppError::NotFound("ไม่พบรายชื่อแพทย์อาสา".into()));
+    };
+
+    let caller_is_manager = if !user.is_admin()
+        && (new_status == Some("queued") || existing_status.as_deref() == Some("queued"))
+    {
+        is_caller_manager(&st, &user).await?
+    } else {
+        false
+    };
+    if !can_manage_volunteer_status(
+        user.is_admin(),
+        caller_is_manager,
+        existing_status.as_deref(),
+        new_status,
+    ) {
+        return Err(AppError::Forbidden);
+    }
+
     if new_status == Some("queued") {
         clear_other_queued_locked(&st, id).await?;
     }
 
-    let mut volunteers = load_volunteers(&st).await?;
-    let Some(v) = volunteers.iter_mut().find(|x| x.get("id").and_then(|s| s.as_str()) == Some(id)) else {
-        return Err(AppError::NotFound("ไม่พบรายชื่อแพทย์อาสา".into()));
-    };
-    v["status"] = match new_status {
-        Some(s) => Value::String(s.to_string()),
-        None => Value::Null,
-    };
+    if let Some(v) = volunteers
+        .iter_mut()
+        .find(|x| x.get("id").and_then(|s| s.as_str()) == Some(id))
+    {
+        v["status"] = match new_status {
+            Some(s) => Value::String(s.to_string()),
+            None => Value::Null,
+        };
+    }
     save_volunteers(&st, &volunteers).await?;
     Ok(ok("อัปเดตสถานะแพทย์อาสาสำเร็จ"))
 }
@@ -484,5 +539,22 @@ mod tests {
         assert_eq!(resolve_target(&user, Some("   ")).unwrap(), "111");
         assert_eq!(resolve_target(&user, Some("")).unwrap(), "111");
         assert!(resolve_target(&user, Some("222")).is_err());
+    }
+
+    #[test]
+    fn remark_and_volunteer_authorization_guards() {
+        // Remark: only self, manager, or admin
+        assert!(can_edit_remark("u1", false, false, "u1"));
+        assert!(!can_edit_remark("u1", false, false, "u2"));
+        assert!(can_edit_remark("mgr", false, true, "u2"));
+        assert!(can_edit_remark("adm", true, false, "u2"));
+
+        // Volunteer: regular medic cannot assign or clear 'queued', can toggle unavailable
+        assert!(!can_manage_volunteer_status(false, false, None, Some("queued")));
+        assert!(!can_manage_volunteer_status(false, false, Some("queued"), None));
+        assert!(can_manage_volunteer_status(false, false, None, Some("unavailable")));
+        assert!(can_manage_volunteer_status(false, false, Some("unavailable"), None));
+        assert!(can_manage_volunteer_status(false, true, None, Some("queued")));
+        assert!(can_manage_volunteer_status(true, false, Some("queued"), None));
     }
 }

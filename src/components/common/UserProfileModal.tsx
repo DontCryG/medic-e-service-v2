@@ -20,6 +20,7 @@ import { showSuccessAlert, showErrorAlert, showInfoAlert } from '@/utils/alert';
 import { getInitial } from '@/pages/PersonnelSystem/utils/personnelUtils';
 import { getDiscordAvatar } from '@/utils/discordUtils';
 import { isSafeHttpUrl } from '@/utils/sanitize';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 
 const profileSchema = z.object({
   ic_name: z.string().trim().min(2, 'กรุณาระบุชื่อ-นามสกุล IC อย่างน้อย 2 ตัวอักษร'),
@@ -78,14 +79,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
     setImageError(false);
   }, [currentAvatarUrl]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  useEscapeKey(onClose, isOpen);
 
   if (!isOpen || !user) return null;
 
@@ -347,6 +341,11 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
                 className="w-full !pl-11 pr-4 py-2.5 bg-slate-50/60 border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 font-mono outline-none focus:bg-white focus:border-purple-600 focus:ring-2 focus:ring-purple-500/15 transition-all placeholder:text-slate-400"
               />
             </div>
+            {errors.avatar_url && (
+              <span className="text-rose-500 text-[11px] font-medium mt-1 block">
+                {errors.avatar_url.message}
+              </span>
+            )}
             <p className="text-[11px] text-slate-400 m-0 mt-1">
               รองรับ URL รูปภาพไฟล์ .png, .jpg, .webp หรือกดปุ่ม "ดึงรูปจาก Discord" ด้านบน (หากเปลี่ยนรูปใน Discord แนะนำให้ล็อกเอาท์แล้วล็อกอินใหม่)
             </p>

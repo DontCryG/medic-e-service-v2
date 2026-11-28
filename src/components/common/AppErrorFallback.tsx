@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { isChunkLoadError, tryReloadOnceForChunk } from '@/utils/chunkReload';
 
 export default function AppErrorFallback({
@@ -9,14 +9,17 @@ export default function AppErrorFallback({
   resetError: () => void;
 }) {
   const chunkErr = isChunkLoadError(error);
+  const [isAutoReloading, setIsAutoReloading] = useState(chunkErr);
 
   useEffect(() => {
-    if (chunkErr) {
-      tryReloadOnceForChunk();
+    if (!chunkErr) return;
+    const triggered = tryReloadOnceForChunk();
+    if (!triggered) {
+      setIsAutoReloading(false);
     }
   }, [chunkErr]);
 
-  if (chunkErr) {
+  if (isAutoReloading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 font-sans text-slate-700 text-sm font-medium">
         กำลังอัปเดตระบบ...

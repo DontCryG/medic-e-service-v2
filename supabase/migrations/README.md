@@ -16,6 +16,11 @@ All schema constraints, indexes, Realtime publications, and Zero-Trust RLS polic
    SELECT discord_id, (clock_in AT TIME ZONE 'Asia/Bangkok')::date, count(*)
    FROM public.duty_logs WHERE duty_type = 'queue_manager_bonus'
    GROUP BY 1, 2 HAVING count(*) > 1;
+
+   -- Must return 0 rows each before creating case-insensitive unique name indexes:
+   SELECT lower(btrim(name)), count(*) FROM public.positions GROUP BY 1 HAVING count(*) > 1;
+   SELECT lower(btrim(name)), count(*) FROM public.gangs GROUP BY 1 HAVING count(*) > 1;
+   SELECT lower(btrim(name)), count(*) FROM public.families GROUP BY 1 HAVING count(*) > 1;
    ```
 3. **Apply migrations** via Supabase CLI (`supabase db push`) or in order via SQL Editor:
    - `20261128000100_constraints_and_indexes.sql`

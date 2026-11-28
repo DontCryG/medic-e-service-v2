@@ -7,6 +7,7 @@ import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker'
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
 import { getDutyBadgeInfo } from '@/pages/DutySystem/utils/dutyUtils';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 
 function DateTimeInput({ value, onChange, placeholder }: any) {
   return (
@@ -19,6 +20,7 @@ function DateTimeInput({ value, onChange, placeholder }: any) {
 }
 
 export default function DutyLogEditModal({ user, startDate, endDate, onClose }: any) {
+  useEscapeKey(onClose);
   const { data: logs, isLoading } = useUserDutyLogs(user.discord_id, startDate, endDate);
   const { mutate: updateLog, isPending: isUpdating } = useUpdateDutyLog();
   const { mutate: deleteLog, isPending: isDeleting } = useDeleteDutyLog();
@@ -131,8 +133,8 @@ export default function DutyLogEditModal({ user, startDate, endDate, onClose }: 
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-5xl shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 flex flex-col max-h-[85vh]" onClick={e => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label="แก้ไขประวัติเวร" className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-5xl shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 flex flex-col max-h-[85vh] overscroll-contain" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-white shrink-0">
           <div className="flex items-center gap-2">
@@ -145,6 +147,7 @@ export default function DutyLogEditModal({ user, startDate, endDate, onClose }: 
           </div>
           <button 
             type="button" 
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer border-none bg-transparent" 
             onClick={onClose}
           >

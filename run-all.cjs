@@ -4,13 +4,13 @@ console.log('\x1b[36m%s\x1b[0m', '🚀 Starting Medic E-Service V2 (Rust Backend
 
 const isWindows = process.platform === 'win32';
 
-// 0. Auto-free ports 3001 and 5173 if occupied by previous runs
+// 0. Auto-free ports 3001 and 5173 if occupied by previous runs (LISTENING only)
 if (isWindows) {
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":3001 "\') do taskkill /f /pid %a', { stdio: 'ignore' });
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":3001 " ^| findstr "LISTENING"\') do taskkill /f /pid %a', { stdio: 'ignore' });
   } catch {}
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":5173 "\') do taskkill /f /pid %a', { stdio: 'ignore' });
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":5173 " ^| findstr "LISTENING"\') do taskkill /f /pid %a', { stdio: 'ignore' });
   } catch {}
 }
 

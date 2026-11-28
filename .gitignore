@@ -32,5 +32,6 @@ backend/.env
 graphify-out/
 *.tar.gz
 
-# Local Backups
+# Local Backups & Supabase CLI temp
 .backup_*
+supabase/.temp/

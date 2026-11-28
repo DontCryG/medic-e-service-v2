@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Save, Pencil } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
@@ -38,6 +39,7 @@ interface EditDutyModalProps {
 export default function EditDutyModal({ log, onClose, onSuccess }: EditDutyModalProps) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeKey(onClose);
 
   const initialIn = log.clock_in ? new Date(log.clock_in) : new Date();
   let initialOut = log.clock_out ? new Date(log.clock_out) : new Date(initialIn.getTime() + 60000);

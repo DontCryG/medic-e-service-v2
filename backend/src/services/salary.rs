@@ -125,12 +125,13 @@ pub async fn calculate_payroll(
             &[
                 ("select", "discord_id,ic_name,role,positions(name,rank,oc_rate,ic_rate)".into()),
                 ("role", db::not_in("user,resigned")),
+                ("order", "discord_id.asc".into()),
             ],
         )
         .await?;
 
     // 2. Fetch System Settings
-    let settings_rows: Vec<SettingRow> = db.select("system_settings", &[]).await.unwrap_or_default();
+    let settings_rows: Vec<SettingRow> = db.select("system_settings", &[]).await?;
     let mut settings: HashMap<String, f64> = HashMap::new();
     for s in settings_rows {
         if let Some(val_str) = s.value {
@@ -163,8 +164,7 @@ pub async fn calculate_payroll(
                 ("end_date", db::gte(&start_day)),
             ],
         )
-        .await
-        .unwrap_or_default();
+        .await?;
 
     // 5. Fetch Queue Manager Logs
     let qm_logs: Vec<QueueManagerRow> = db

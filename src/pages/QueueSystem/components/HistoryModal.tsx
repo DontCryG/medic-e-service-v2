@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAppConfig } from '@/hooks/useAppConfig';
+import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { 
   X, 
   Calendar, 
@@ -23,6 +24,7 @@ interface HistoryModalProps {
 }
 
 export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
+  useEscapeKey(onClose, isOpen);
   const [activeTab, setActiveTab] = useState<'manager' | 'summary'>('manager');
 
   const [startDate, setStartDate] = useState<Date | null>(null);
@@ -236,11 +238,14 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
 
   return (
     <div 
+      role="dialog"
+      aria-modal="true"
+      aria-label="ประวัติระบบคิวและรายงานผู้จัดการคิว"
       className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center z-50 p-4 sm:p-6 animate-in fade-in duration-150" 
       onClick={onClose}
     >
       <div 
-        className="bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" 
+        className="bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" 
         onClick={e => e.stopPropagation()}
       >
         
@@ -255,7 +260,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 m-0">
                   ประวัติระบบคิว & รายงานผู้จัดการคิว
                 </h2>
-                <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/70">
+                <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/70 tabular-nums">
                   {activeTab === 'manager' ? `${groupedManagerLogs.length} บันทึก` : `${summaryData.length} ท่าน`}
                 </span>
               </div>
@@ -266,6 +271,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
           </div>
           <button 
             type="button"
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border-none bg-transparent cursor-pointer" 
             onClick={onClose}
           >

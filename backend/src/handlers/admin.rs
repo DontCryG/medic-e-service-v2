@@ -141,13 +141,14 @@ pub async fn delete_user(
     let target_role = existing.role.as_deref().unwrap_or("");
     can_delete_user(&user.discord_id, &user.role, target_id, target_role)?;
 
-    // 1. Delete all child references across system tables first (Zero FK Violation)
+    // 1. Delete optional legacy child tables first (ignore missing tables on fresh schemas)
+    st.db.delete_minimal_if_exists("accounting_logs", &[("discord_id", eq(target_id))]).await?;
+    st.db.delete_minimal_if_exists("inventory_logs", &[("discord_id", eq(target_id))]).await?;
+    // 2. Delete core child references across active system tables
     st.db.delete_minimal("queue_status", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("duty_logs", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("queue_manager_logs", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("leave_requests", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("accounting_logs", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("inventory_logs", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("notifications", &[("discord_id", eq(target_id))]).await?;
 
     // 2. Delete user record from users table

@@ -314,7 +314,7 @@ pub async fn admin_update_duty(
         .db
         .update(
             "duty_logs",
-            &[("id", eq(id))],
+            &[("id", eq(id)), ("status", eq("completed"))],
             &json!({
                 "clock_in": ts(clock_in),
                 "clock_out": ts(clock_out),
@@ -325,7 +325,9 @@ pub async fn admin_update_duty(
         )
         .await?;
     if updated == 0 {
-        return Err(AppError::NotFound("ไม่พบประวัติเวรที่ระบุ".into()));
+        return Err(AppError::Conflict(
+            "ไม่พบประวัติเวรที่เสร็จสิ้นแล้ว (ไม่สามารถแก้ไขเวรที่กำลังปฏิบัติงานอยู่ได้)".into(),
+        ));
     }
 
     audit::log_action(

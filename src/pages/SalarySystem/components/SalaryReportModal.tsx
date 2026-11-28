@@ -1,5 +1,5 @@
 import type { SalaryResult } from '../utils/salaryCalculations';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppConfig } from '@/hooks/useAppConfig';
 
@@ -14,6 +14,9 @@ export default function SalaryReportModal({ data, startDate, endDate, onClose }:
   const { config } = useAppConfig();
   const orgName = config.org_name || 'หน่วยงานแพทย์ (Medic Services)';
   const sortedData = data.filter((item) => item.total_hours > 0 || item.total_minutes > 0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const hasPrintedRef = useRef(false);
 
   const formatDate = (date: Date) => {
     return date.toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -35,7 +38,10 @@ export default function SalaryReportModal({ data, startDate, endDate, onClose }:
     const schedulePrint = () => {
       raf1 = requestAnimationFrame(() => {
         raf2 = requestAnimationFrame(() => {
-          if (!cancelled) window.print();
+          if (!cancelled && !hasPrintedRef.current) {
+            hasPrintedRef.current = true;
+            window.print();
+          }
         });
       });
     };
@@ -45,7 +51,7 @@ export default function SalaryReportModal({ data, startDate, endDate, onClose }:
 
     const handleAfterPrint = () => {
       document.title = originalTitle;
-      onClose();
+      onCloseRef.current();
     };
     window.addEventListener('afterprint', handleAfterPrint);
 
@@ -56,7 +62,7 @@ export default function SalaryReportModal({ data, startDate, endDate, onClose }:
       document.title = originalTitle;
       window.removeEventListener('afterprint', handleAfterPrint);
     };
-  }, [startDate, onClose]);
+  }, []);
 
   const modalContent = (
     <div className="fixed inset-0 z-[-9999] opacity-0 pointer-events-none print:opacity-100 print:z-[9999] print:bg-white print:static print:inset-auto print:block">

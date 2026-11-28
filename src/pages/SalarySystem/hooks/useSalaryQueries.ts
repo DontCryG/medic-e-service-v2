@@ -124,6 +124,7 @@ export function useUserDutyLogs(discordId: string | null, startDate: Date | null
         .from('duty_logs')
         .select('*')
         .eq('discord_id', discordId)
+        .eq('status', 'completed')
         .gte('clock_in', startDate.toISOString())
         .lte('clock_in', endDate.toISOString())
         .order('clock_in', { ascending: false });
