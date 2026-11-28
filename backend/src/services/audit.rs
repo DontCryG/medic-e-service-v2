@@ -47,7 +47,7 @@ pub async fn log_action(
     });
 
     if let Err(e) = db.insert("audit_logs", &payload).await {
-        warn!("Failed to persist audit log into audit_logs table (run create_audit_logs.sql if table missing): {e:?}");
+        warn!("Failed to persist audit log into audit_logs table (apply supabase/migrations/ if table missing): {e:?}");
     }
 }
 
