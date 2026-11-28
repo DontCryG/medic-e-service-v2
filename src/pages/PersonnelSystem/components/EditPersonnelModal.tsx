@@ -60,8 +60,8 @@ export default function EditPersonnelModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" onClick={e => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label="แก้ไขข้อมูลบุคลากร" className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-white">
           <div className="flex items-center gap-2">
@@ -72,6 +72,7 @@ export default function EditPersonnelModal({
           </div>
           <button 
             type="button" 
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer border-none bg-transparent" 
             onClick={onClose}
           >
@@ -107,8 +108,12 @@ export default function EditPersonnelModal({
                   value={field.value}
                   onChange={field.onChange}
                   options={[
-                    { value: 'user', label: 'User (ประชาชนทั่วไป/ผู้ดูแลระบบย่อย)' },
+                    { value: 'user', label: 'User (บุคคลทั่วไป / รออนุมัติ)' },
                     { value: 'medic', label: 'Medic (เจ้าหน้าที่แพทย์)' },
+                    { value: 'management', label: 'Management (ฝ่ายบริหาร)' },
+                    { value: 'co-director', label: 'Co-Director (ผู้ช่วยผู้อำนวยการ)' },
+                    { value: 'deputy_director', label: 'Deputy Director (รองผู้อำนวยการ)' },
+                    { value: 'director', label: 'Director (ผู้อำนวยการ)' },
                     { value: 'admin', label: 'Admin (ผู้ดูแลระบบ)' },
                     { value: 'resigned', label: 'Resigned (ลาออก/พ้นสภาพ)' }
                   ]}

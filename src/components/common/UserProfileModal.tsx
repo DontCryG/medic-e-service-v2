@@ -50,6 +50,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
     register,
     handleSubmit,
     setValue,
+    reset,
     watch,
     formState: { errors }
   } = useForm<ProfileFormValues>({
@@ -64,8 +65,27 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
   const currentAvatarUrl = watch('avatar_url');
 
   useEffect(() => {
+    if (isOpen && user) {
+      reset({
+        ic_name: user.ic_name || '',
+        ic_phone: user.ic_phone || '',
+        avatar_url: user.avatar_url || ''
+      });
+    }
+  }, [isOpen, user, reset]);
+
+  useEffect(() => {
     setImageError(false);
   }, [currentAvatarUrl]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !user) return null;
 
@@ -175,11 +195,14 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
 
   return (
     <div 
+      role="dialog"
+      aria-modal="true"
+      aria-label="แก้ไขโปรไฟล์ส่วนตัว"
       className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 sm:p-6 animate-in fade-in duration-150" 
       onClick={onClose}
     >
       <div 
-        className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150" 
+        className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200/90 animate-in zoom-in-98 duration-150 overscroll-contain" 
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -199,6 +222,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
           </div>
           <button 
             type="button"
+            aria-label="ปิดหน้าต่าง"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border-none bg-transparent cursor-pointer" 
             onClick={onClose}
           >

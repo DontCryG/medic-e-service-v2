@@ -1,4 +1,4 @@
-const { spawn, execSync } = require('child_process');
+const { spawn, execSync, execFileSync } = require('child_process');
 
 console.log('\x1b[36m%s\x1b[0m', '🚀 Starting Medic E-Service V2 (Rust Backend + Vite Frontend)...');
 
@@ -56,8 +56,12 @@ function cleanup() {
   console.log('\n\x1b[33m%s\x1b[0m', '🛑 Stopping all services...');
   try {
     if (isWindows) {
-      if (rust.pid) spawn('taskkill', ['/pid', rust.pid, '/f', '/t']);
-      if (vite.pid) spawn('taskkill', ['/pid', vite.pid, '/f', '/t']);
+      if (rust.pid) {
+        try { execFileSync('taskkill', ['/pid', String(rust.pid), '/f', '/t'], { stdio: 'ignore' }); } catch {}
+      }
+      if (vite.pid) {
+        try { execFileSync('taskkill', ['/pid', String(vite.pid), '/f', '/t'], { stdio: 'ignore' }); } catch {}
+      }
     } else {
       rust.kill('SIGTERM');
       vite.kill('SIGTERM');

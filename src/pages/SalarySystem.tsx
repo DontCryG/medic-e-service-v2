@@ -10,15 +10,12 @@ import DutyLogEditModal from './SalarySystem/components/DutyLogEditModal';
 import SalaryReportModal from './SalarySystem/components/SalaryReportModal';
 import PayslipModal from './SalarySystem/components/PayslipModal';
 import { useSalaryData } from './SalarySystem/hooks/useSalaryQueries';
-import { useSalaryRealtime } from './SalarySystem/hooks/useSalaryRealtime';
 
 export interface SalarySystemProps {
   profile: any;
 }
 
 export default function SalarySystem({ profile: _profile }: SalarySystemProps) {
-  // Real-time synchronization
-  useSalaryRealtime();
 
   const [startDate, setStartDate] = useState<Date | null>(() => {
     const d = new Date();

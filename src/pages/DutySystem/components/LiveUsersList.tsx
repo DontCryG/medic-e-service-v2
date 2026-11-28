@@ -20,18 +20,20 @@ export default function LiveUsersList({
   onAdminToggleBreak, 
   onAdminClockOut 
 }: LiveUsersListProps) {
-  // Live ticker updating every 1000ms so break countdowns and elapsed times update in real-time
+  const onDutyCount = liveUsers.filter(u => u.status === 'on_duty').length;
+  const onBreakCount = liveUsers.filter(u => u.status === 'on_break').length;
+
+  // Live ticker only runs while at least one doctor is on break
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
+    if (onBreakCount === 0) return;
+    setNow(Date.now());
     const timer = setInterval(() => {
       setNow(Date.now());
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
-
-  const onDutyCount = liveUsers.filter(u => u.status === 'on_duty').length;
-  const onBreakCount = liveUsers.filter(u => u.status === 'on_break').length;
+  }, [onBreakCount]);
 
   return (
     <div className="bg-white rounded-xl p-5 border border-slate-200/80 shadow-2xs flex flex-col">

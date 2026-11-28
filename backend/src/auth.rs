@@ -1,19 +1,90 @@
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::RwLock;
 use crate::db::eq;
 use crate::error::AppError;
 use crate::state::AppState;
 
 /// A logged-in staff member. The Discord ID comes from the verified Supabase
 /// login token, never from the request body, so nobody can act as someone else.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthUser {
     pub discord_id: String,
     pub role: String,
     pub ic_name: String,
+}
+
+const AUTH_CACHE_TTL: Duration = Duration::from_secs(30);
+const AUTH_CACHE_MAX_ENTRIES: usize = 500;
+
+#[derive(Clone)]
+struct CachedAuth {
+    user: AuthUser,
+    cached_at: Instant,
+}
+
+/// Short-lived in-memory cache of verified active-staff bearer tokens to avoid
+/// hitting Supabase Auth + `users` on every burst API call. Explicitly invalidated
+/// whenever an admin updates/deletes a user, approves a resignation, or a user
+/// updates their profile.
+pub struct AuthCache {
+    ttl: Duration,
+    max_entries: usize,
+    entries: RwLock<HashMap<String, CachedAuth>>,
+}
+
+impl Default for AuthCache {
+    fn default() -> Self {
+        Self::new(AUTH_CACHE_TTL, AUTH_CACHE_MAX_ENTRIES)
+    }
+}
+
+impl AuthCache {
+    pub fn new(ttl: Duration, max_entries: usize) -> Self {
+        Self {
+            ttl,
+            max_entries,
+            entries: RwLock::new(HashMap::new()),
+        }
+    }
+
+    pub async fn get(&self, token: &str, now: Instant) -> Option<AuthUser> {
+        let guard = self.entries.read().await;
+        let entry = guard.get(token)?;
+        if now.saturating_duration_since(entry.cached_at) < self.ttl {
+            Some(entry.user.clone())
+        } else {
+            None
+        }
+    }
+
+    pub async fn insert(&self, token: String, user: AuthUser, now: Instant) {
+        let mut guard = self.entries.write().await;
+        if guard.len() >= self.max_entries {
+            guard.retain(|_, v| now.saturating_duration_since(v.cached_at) < self.ttl);
+        }
+        if guard.len() >= self.max_entries {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, v)| v.cached_at)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            }
+        }
+        guard.insert(token, CachedAuth { user, cached_at: now });
+    }
+
+    pub async fn invalidate_discord_id(&self, discord_id: &str) {
+        let mut guard = self.entries.write().await;
+        guard.retain(|_, v| v.user.discord_id != discord_id);
+    }
 }
 
 /// Canonical admin roles — kept in sync with frontend `ADMIN_ROLES` and Postgres RLS.
@@ -71,14 +142,17 @@ pub struct VerifiedDiscord {
     pub discord_id: String,
 }
 
-async fn verify_bearer_discord_id(parts: &Parts, state: &Arc<AppState>) -> Result<String, AppError> {
-    let token = parts
+fn extract_bearer_token(parts: &Parts) -> Result<&str, AppError> {
+    parts
         .headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(AppError::Unauthorized)?;
+        .filter(|t| !t.is_empty())
+        .ok_or(AppError::Unauthorized)
+}
 
+async fn verify_token_discord_id(token: &str, state: &Arc<AppState>) -> Result<String, AppError> {
     // Supabase Auth checks the token signature and expiry for us.
     let res = state
         .http
@@ -98,7 +172,8 @@ impl FromRequestParts<Arc<AppState>> for VerifiedDiscord {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Arc<AppState>) -> Result<Self, Self::Rejection> {
-        let discord_id = verify_bearer_discord_id(parts, state).await?;
+        let token = extract_bearer_token(parts)?;
+        let discord_id = verify_token_discord_id(token, state).await?;
         Ok(Self { discord_id })
     }
 }
@@ -119,7 +194,13 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Arc<AppState>) -> Result<Self, Self::Rejection> {
-        let discord_id = verify_bearer_discord_id(parts, state).await?;
+        let token = extract_bearer_token(parts)?;
+        let now = Instant::now();
+        if let Some(cached) = state.auth_cache.get(token, now).await {
+            return Ok(cached);
+        }
+
+        let discord_id = verify_token_discord_id(token, state).await?;
 
         let rows: Vec<RoleRow> = state
             .db
@@ -131,7 +212,13 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
         if !is_active_staff_role(&role) {
             return Err(AppError::Forbidden);
         }
-        Ok(Self { discord_id, role, ic_name })
+
+        let auth_user = Self { discord_id, role, ic_name };
+        state
+            .auth_cache
+            .insert(token.to_string(), auth_user.clone(), Instant::now())
+            .await;
+        Ok(auth_user)
     }
 }
 
@@ -207,5 +294,46 @@ mod tests {
         assert!(!is_active_staff_role("user"));
         assert!(!is_active_staff_role("Resigned"));
         assert!(!is_active_staff_role("banned"));
+    }
+
+    #[tokio::test]
+    async fn auth_cache_respects_ttl_invalidation_and_capacity() {
+        let cache = AuthCache::new(Duration::from_secs(30), 2);
+        let t0 = Instant::now();
+        let u1 = AuthUser {
+            discord_id: "111".into(),
+            role: "medic".into(),
+            ic_name: "Dr. One".into(),
+        };
+        let u2 = AuthUser {
+            discord_id: "222".into(),
+            role: "admin".into(),
+            ic_name: "Dr. Two".into(),
+        };
+        let u3 = AuthUser {
+            discord_id: "333".into(),
+            role: "medic".into(),
+            ic_name: "Dr. Three".into(),
+        };
+
+        cache.insert("tok1".into(), u1.clone(), t0).await;
+        cache.insert("tok1b".into(), u1.clone(), t0 + Duration::from_secs(1)).await;
+
+        assert_eq!(cache.get("tok1", t0 + Duration::from_secs(10)).await, Some(u1.clone()));
+        // Expired at t0 + 30s
+        assert_eq!(cache.get("tok1", t0 + Duration::from_secs(30)).await, None);
+
+        // Invalidate removes all sessions for discord_id "111"
+        cache.invalidate_discord_id("111").await;
+        assert_eq!(cache.get("tok1", t0 + Duration::from_secs(5)).await, None);
+        assert_eq!(cache.get("tok1b", t0 + Duration::from_secs(5)).await, None);
+
+        // Capacity bound evicts oldest when full
+        cache.insert("tok2".into(), u2.clone(), t0).await;
+        cache.insert("tok3".into(), u3.clone(), t0 + Duration::from_secs(2)).await;
+        cache.insert("tok4".into(), u1.clone(), t0 + Duration::from_secs(4)).await;
+        assert_eq!(cache.get("tok2", t0 + Duration::from_secs(5)).await, None);
+        assert_eq!(cache.get("tok3", t0 + Duration::from_secs(5)).await, Some(u3));
+        assert_eq!(cache.get("tok4", t0 + Duration::from_secs(5)).await, Some(u1));
     }
 }

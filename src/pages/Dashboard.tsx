@@ -1,26 +1,27 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React from 'react';
+import { Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { useUiStore } from '@/store/uiStore';
+import { useRealtimeStore } from '@/hooks/useAppRealtime';
 import { isAdmin as checkIsAdmin } from '../utils/permissions';
-import { 
-  LayoutGrid, 
-  Clock, 
-  CalendarDays, 
-  Users, 
-  Banknote, 
-  ExternalLink, 
-  Activity, 
-  ArrowRight, 
-  ShieldCheck, 
+import {
+  LayoutGrid,
+  Clock,
+  CalendarDays,
+  Users,
+  Banknote,
+  ExternalLink,
+  Activity,
+  ArrowRight,
+  ShieldCheck,
   Radio,
   Megaphone,
   UserCog,
-  TrendingUp
+  TrendingUp,
 } from 'lucide-react';
 import { useLiveUsers, useCurrentSession } from './DutySystem/hooks/useDutyQueries';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { toSafeHttpUrl } from '@/utils/sanitize';
-import UserProfileModal from '@/components/common/UserProfileModal';
 
 interface ServiceCardProps {
   icon: React.ReactNode;
@@ -32,28 +33,30 @@ interface ServiceCardProps {
 }
 
 const ServiceCard = ({ icon, title, description, path, badge, theme = 'purple' }: ServiceCardProps) => {
-  const navigate = useNavigate();
-
   return (
-    <div 
-      onClick={() => navigate(path)}
-      className="group relative flex flex-col justify-between bg-white rounded-xl p-5 border border-slate-200/80 hover:border-slate-300 hover:shadow-sm transition-all duration-150 cursor-pointer"
+    <Link
+      to={path}
+      className="no-underline group relative flex flex-col justify-between bg-white rounded-xl p-5 border border-slate-200/80 hover:border-slate-300 hover:shadow-sm transition-all duration-150 cursor-pointer"
     >
       <div>
         <div className="flex items-start justify-between gap-3 mb-3">
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-            theme === 'purple' 
-              ? 'bg-purple-50/80 text-purple-700 border-purple-200/60' 
-              : 'bg-amber-50/80 text-amber-700 border-amber-200/60'
-          }`}>
+          <div
+            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+              theme === 'purple'
+                ? 'bg-purple-50/80 text-purple-700 border-purple-200/60'
+                : 'bg-amber-50/80 text-amber-700 border-amber-200/60'
+            }`}
+          >
             {icon}
           </div>
           {badge && (
-            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
-              theme === 'purple'
-                ? 'bg-purple-50 text-purple-700 border-purple-200/60'
-                : 'bg-amber-50 text-amber-700 border-amber-200/60'
-            }`}>
+            <span
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                theme === 'purple'
+                  ? 'bg-purple-50 text-purple-700 border-purple-200/60'
+                  : 'bg-amber-50 text-amber-700 border-amber-200/60'
+              }`}
+            >
               {badge}
             </span>
           )}
@@ -71,38 +74,40 @@ const ServiceCard = ({ icon, title, description, path, badge, theme = 'purple' }
         <span>เข้าใช้งานระบบ</span>
         <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
       </div>
-    </div>
+    </Link>
   );
 };
 
 export default function Dashboard() {
   const { user: profile } = useAuthStore();
-  const navigate = useNavigate();
+  const openProfileModal = useUiStore((s) => s.openProfileModal);
+  const isConnected = useRealtimeStore((s) => s.isConnected);
   const isAdmin = checkIsAdmin(profile?.role);
   const { config } = useAppConfig();
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // Live ops data
   const { data: liveUsers = [] } = useLiveUsers();
   const { data: currentSession } = useCurrentSession(profile?.discord_id);
 
-  const onDutyCount = liveUsers.filter(u => u.status === 'on_duty').length;
-  const onBreakCount = liveUsers.filter(u => u.status === 'on_break').length;
+  const onDutyCount = liveUsers.filter((u) => u.status === 'on_duty').length;
+  const onBreakCount = liveUsers.filter((u) => u.status === 'on_break').length;
 
-  const today = new Date().toLocaleDateString('th-TH', { 
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
+  const today = new Date().toLocaleDateString('th-TH', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
   });
 
   return (
     <div className="flex flex-col w-full max-w-[1280px] mx-auto gap-6 animate-in fade-in duration-200">
-      
       {/* Clean Minimalist White Hospital Desk Banner */}
       <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200/80 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div>
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200/60">
               <Radio size={12} className="text-purple-600 animate-pulse" />
-              ศูนย์ปฏิบัติการแพทย์ WIP TOWN
+              ศูนย์ปฏิบัติการแพทย์ {config.org_name || 'WIP TOWN'}
             </span>
             <span className="text-[11px] text-slate-400 font-medium">• ระบบบริหารจัดการและบริการแพทย์</span>
           </div>
@@ -112,14 +117,15 @@ export default function Dashboard() {
           </h1>
           <p className="text-xs text-slate-500 m-0 mt-1 font-normal flex items-center gap-1.5">
             <CalendarDays size={14} className="text-slate-400" />
-            วัน{today}
+            {today}
           </p>
         </div>
 
         {/* Doctor Identity Tile */}
-        <div 
-          onClick={() => setIsProfileOpen(true)}
-          className="bg-slate-50/90 hover:bg-slate-100/90 border border-slate-200/70 rounded-lg px-4 py-2.5 flex items-center justify-between md:justify-end gap-3.5 shrink-0 cursor-pointer transition-colors group shadow-2xs"
+        <button
+          type="button"
+          onClick={openProfileModal}
+          className="bg-slate-50/90 hover:bg-slate-100/90 border border-slate-200/70 rounded-lg px-4 py-2.5 flex items-center justify-between md:justify-end gap-3.5 shrink-0 cursor-pointer transition-colors group shadow-2xs text-left"
           title="คลิกเพื่อแก้ไขโปรไฟล์ส่วนตัว"
         >
           <div className="flex flex-col md:items-end">
@@ -141,7 +147,7 @@ export default function Dashboard() {
             <UserCog size={13} />
             <span>แก้ไขโปรไฟล์</span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Announcement Banner (If Configured) */}
@@ -162,9 +168,9 @@ export default function Dashboard() {
       {/* Live Telemetry Status Cards (Row of 3 cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* 1. On Duty Live Counter */}
-        <div 
-          onClick={() => navigate('/duty')}
-          className="bg-white rounded-xl p-4 border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all cursor-pointer flex items-center justify-between gap-3"
+        <Link
+          to="/duty"
+          className="no-underline bg-white rounded-xl p-4 border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all cursor-pointer flex items-center justify-between gap-3"
         >
           <div>
             <div className="flex items-center gap-1.5 mb-1">
@@ -172,11 +178,11 @@ export default function Dashboard() {
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">แพทย์เข้าเวรสด</span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold font-mono text-slate-900">{onDutyCount}</span>
+              <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">{onDutyCount}</span>
               <span className="text-xs text-slate-500 font-medium">ท่าน กำลังปฏิบัติหน้าที่</span>
             </div>
             {onBreakCount > 0 ? (
-              <span className="text-[11px] font-medium text-amber-600 block mt-0.5">
+              <span className="text-[11px] font-medium text-amber-600 block mt-0.5 tabular-nums">
                 (พักเบรกอยู่ {onBreakCount} ท่าน)
               </span>
             ) : (
@@ -188,32 +194,40 @@ export default function Dashboard() {
           <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200/60 flex items-center justify-center shrink-0">
             <Activity size={18} />
           </div>
-        </div>
+        </Link>
 
         {/* 2. Current User Duty Status */}
-        <div 
-          onClick={() => navigate('/duty')}
-          className="bg-white rounded-xl p-4 border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all cursor-pointer flex items-center justify-between gap-3"
+        <Link
+          to="/duty"
+          className="no-underline bg-white rounded-xl p-4 border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all cursor-pointer flex items-center justify-between gap-3"
         >
           <div>
             <div className="flex items-center gap-1.5 mb-1">
-              <span className={`w-1.5 h-1.5 rounded-full ${
-                currentSession?.status === 'on_duty' ? 'bg-emerald-500' : currentSession?.status === 'on_break' ? 'bg-amber-500' : 'bg-slate-300'
-              }`} />
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  currentSession?.status === 'on_duty'
+                    ? 'bg-emerald-500'
+                    : currentSession?.status === 'on_break'
+                    ? 'bg-amber-500'
+                    : 'bg-slate-300'
+                }`}
+              />
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">สถานะเวรของคุณ</span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className={`text-base font-bold ${
-                currentSession?.status === 'on_duty' 
-                  ? 'text-emerald-700' 
-                  : currentSession?.status === 'on_break' 
-                  ? 'text-amber-700' 
-                  : 'text-slate-600'
-              }`}>
-                {currentSession?.status === 'on_duty' 
-                  ? 'กำลังปฏิบัติหน้าที่' 
-                  : currentSession?.status === 'on_break' 
-                  ? 'กำลังพักเบรก' 
+              <span
+                className={`text-base font-bold ${
+                  currentSession?.status === 'on_duty'
+                    ? 'text-emerald-700'
+                    : currentSession?.status === 'on_break'
+                    ? 'text-amber-700'
+                    : 'text-slate-600'
+                }`}
+              >
+                {currentSession?.status === 'on_duty'
+                  ? 'กำลังปฏิบัติหน้าที่'
+                  : currentSession?.status === 'on_break'
+                  ? 'กำลังพักเบรก'
                   : 'อยู่นอกเวลาเวร'}
               </span>
             </div>
@@ -221,30 +235,40 @@ export default function Dashboard() {
               {currentSession ? 'จัดการเวลาเวรของคุณ →' : 'ลงเวลาเข้าเวรทันที →'}
             </span>
           </div>
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
-            currentSession 
-              ? 'bg-purple-50 text-purple-700 border-purple-200/60' 
-              : 'bg-slate-50 text-slate-400 border-slate-200/60'
-          }`}>
+          <div
+            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
+              currentSession
+                ? 'bg-purple-50 text-purple-700 border-purple-200/60'
+                : 'bg-slate-50 text-slate-400 border-slate-200/60'
+            }`}
+          >
             <Clock size={18} />
           </div>
-        </div>
+        </Link>
 
-        {/* 3. Realtime Connection Status */}
+        {/* 3. Realtime Connection Status wired to real store */}
         <div className="bg-white rounded-xl p-4 border border-slate-200/80 shadow-2xs flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-1">
           <div>
             <div className="flex items-center gap-1.5 mb-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+              <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">สถานะการเชื่อมต่อ</span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-base font-bold text-slate-900">Realtime Online</span>
+              <span className="text-base font-bold text-slate-900">
+                {isConnected ? 'Realtime Online' : 'กำลังเชื่อมต่อใหม่...'}
+              </span>
             </div>
-            <span className="text-[11px] font-medium text-emerald-700 block mt-0.5">
-              ● ซิงค์ข้อมูลอัตโนมัติแบบสด
+            <span className={`text-[11px] font-medium block mt-0.5 ${isConnected ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {isConnected ? '● ซิงค์ข้อมูลอัตโนมัติแบบสด' : '● กำลังรีซิงค์การเชื่อมต่อ'}
             </span>
           </div>
-          <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 border border-blue-200/60 flex items-center justify-center shrink-0">
+          <div
+            className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+              isConnected
+                ? 'bg-blue-50 text-blue-600 border-blue-200/60'
+                : 'bg-amber-50 text-amber-600 border-amber-200/60'
+            }`}
+          >
             <Radio size={18} />
           </div>
         </div>
@@ -256,9 +280,9 @@ export default function Dashboard() {
           <span className="w-1 h-3.5 bg-purple-600 rounded-full" />
           <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider m-0">บริการแพทย์และปฏิบัติการ</h2>
         </div>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <ServiceCard 
+          <ServiceCard
             theme="purple"
             icon={<LayoutGrid size={18} />}
             title="ระบบรับคิวแพทย์"
@@ -266,7 +290,7 @@ export default function Dashboard() {
             path="/queue"
             badge="LIVE QUEUE"
           />
-          <ServiceCard 
+          <ServiceCard
             theme="purple"
             icon={<Clock size={18} />}
             title="ระบบเข้าเวรออกเวร"
@@ -274,7 +298,7 @@ export default function Dashboard() {
             path="/duty"
             badge={onDutyCount > 0 ? `${onDutyCount} ท่าน` : undefined}
           />
-          <ServiceCard 
+          <ServiceCard
             theme="purple"
             icon={<CalendarDays size={18} />}
             title="ระบบลางาน"
@@ -291,23 +315,23 @@ export default function Dashboard() {
             <span className="w-1 h-3.5 bg-amber-500 rounded-full" />
             <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider m-0">ระบบจัดการภายใน (Admin Only)</h2>
           </div>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <ServiceCard 
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <ServiceCard
               theme="amber"
               icon={<Users size={18} />}
               title="ระบบจัดการบุคลากร"
               description="ทะเบียนประวัติแพทย์ ปรับตำแหน่งหน้าที่ กำหนดสิทธิ์ และเพิ่มเวลาเวร"
               path="/personnel"
             />
-            <ServiceCard 
+            <ServiceCard
               theme="amber"
               icon={<Banknote size={18} />}
               title="ระบบคำนวณเงินเดือน"
               description="ประมวลผลค่ารอบเวร โบนัสพี่เลี้ยง และจัดพิมพ์ใบสรุปสลิปเงินเดือน"
               path="/salary"
             />
-            <ServiceCard 
+            <ServiceCard
               theme="purple"
               icon={<TrendingUp size={18} />}
               title="สถิติและภาพรวมองค์กร (BI)"
@@ -323,24 +347,20 @@ export default function Dashboard() {
       <div className="bg-white border border-slate-200/80 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
         <div>
           <h3 className="text-xs font-bold text-slate-900 m-0 mb-0.5">คู่มือและกฎระเบียบหน่วยงานแพทย์</h3>
-          <p className="text-xs text-slate-500 m-0 font-normal">อ่านแนวทางการปฏิบัติงานและระเบียบของหน่วยงานแพทย์ {config.org_name || 'WIP TOWN'}</p>
+          <p className="text-xs text-slate-500 m-0 font-normal">
+            อ่านแนวทางการปฏิบัติงานและระเบียบของหน่วยงานแพทย์ {config.org_name || 'WIP TOWN'}
+          </p>
         </div>
-        <a 
-          href={toSafeHttpUrl(config.guide_url, 'https://sites.google.com/view/wiptown/medic')} 
-          target="_blank" 
-          rel="noopener noreferrer" 
+        <a
+          href={toSafeHttpUrl(config.guide_url, 'https://sites.google.com/view/wiptown/medic')}
+          target="_blank"
+          rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-semibold text-xs no-underline transition-colors shrink-0"
         >
           <ExternalLink size={13} />
           เปิดอ่านคู่มือ
         </a>
       </div>
-
-      {/* User Profile Modal */}
-      <UserProfileModal 
-        isOpen={isProfileOpen} 
-        onClose={() => setIsProfileOpen(false)} 
-      />
     </div>
   );
 }

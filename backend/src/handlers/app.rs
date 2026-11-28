@@ -139,6 +139,7 @@ pub async fn update_profile(
             }),
         )
         .await?;
+    st.auth_cache.invalidate_discord_id(&user.discord_id).await;
 
     Ok(ok("อัปเดตข้อมูลโปรไฟล์สำเร็จ"))
 }

@@ -7,13 +7,13 @@ import { Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 
 import PersonnelTable from './PersonnelSystem/components/PersonnelTable';
+import { isAdmin } from '@/utils/permissions';
 
 const EditPersonnelModal = lazy(() => import('./PersonnelSystem/components/EditPersonnelModal'));
 const AddDutyModal = lazy(() => import('./PersonnelSystem/components/AddDutyModal'));
 import { useUsers } from '../hooks/useUsers';
 import { usePositions } from '../hooks/usePositions';
 import { useDebounce } from '../hooks/useDebounce';
-import { usePersonnelRealtime } from '../hooks/usePersonnelRealtime';
 
 export interface PersonnelSystemProps {
   profile: any;
@@ -21,9 +21,6 @@ export interface PersonnelSystemProps {
 
 export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const queryClient = useQueryClient();
-  
-  // Real-time synchronization
-  usePersonnelRealtime();
 
   const { data: usersData, isLoading: loadingUsers } = useUsers();
   const { data: positionsData, isLoading: loadingPositions } = usePositions();
@@ -56,12 +53,14 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   }, [positionsData]);
 
   const filteredUsers = users.filter(user => {
-    const matchesSearch = (user.ic_name || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase()) || 
-                          (user.discord_id || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase());
+    const q = debouncedSearchQuery.toLowerCase();
+    const matchesSearch = (user.ic_name || '').toLowerCase().includes(q) || 
+                          (user.discord_id || '').toLowerCase().includes(q) ||
+                          (user.ic_phone || '').toLowerCase().includes(q);
                           
     let matchesRole = true;
     if (filterRole === 'admin') {
-      matchesRole = user.role === 'admin' || user.role === 'superadmin';
+      matchesRole = isAdmin(user.role);
     } else if (filterRole === 'medic') {
       matchesRole = user.role === 'medic';
     } else if (filterRole === 'user') {

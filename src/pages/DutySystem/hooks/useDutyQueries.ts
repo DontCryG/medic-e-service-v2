@@ -215,9 +215,10 @@ export function useMyWeeklyDutyStats(
       for (const log of logs) {
         const mins = Math.max(0, log.total_duty_minutes || 0);
         totalMinutes += mins;
-        if (log.duty_type === 'mentor') {
+        const t = (log.duty_type || 'normal').trim();
+        if (t === 'mentor') {
           mentorMinutes += mins;
-        } else if (log.duty_type === 'special') {
+        } else if (t !== 'normal' && t !== 'manual_add') {
           specialMinutes += mins;
         } else {
           normalMinutes += mins;

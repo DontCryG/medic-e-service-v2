@@ -4,7 +4,6 @@ import PageHeader from '@/components/common/PageHeader';
 import { isAdmin } from '@/utils/permissions';
 
 import { useMyLeaves, useAllLeaves } from './LeaveSystem/hooks/useLeaveQueries';
-import { useLeaveRealtime } from './LeaveSystem/hooks/useLeaveRealtime';
 import LeaveList from './LeaveSystem/components/LeaveList';
 import LeaveRequestModal from './LeaveSystem/components/LeaveRequestModal';
 import TableSkeleton from '@/components/common/TableSkeleton';
@@ -18,9 +17,6 @@ export default function LeaveSystem({ profile }: LeaveSystemProps) {
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
-
-  // Real-time synchronization
-  useLeaveRealtime();
 
   const isManager = isAdmin(profile?.role);
 

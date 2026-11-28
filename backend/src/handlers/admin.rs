@@ -100,6 +100,7 @@ pub async fn update_user(
             }),
         )
         .await?;
+    st.auth_cache.invalidate_discord_id(target_id).await;
 
     crate::services::audit::log_action(
         &st.db,
@@ -154,6 +155,7 @@ pub async fn delete_user(
     if deleted == 0 {
         return Err(AppError::NotFound("ไม่พบข้อมูลบุคลากรที่ระบุ".into()));
     }
+    st.auth_cache.invalidate_discord_id(target_id).await;
 
     crate::services::audit::log_action(
         &st.db,

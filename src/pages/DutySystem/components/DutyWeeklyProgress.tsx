@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Target, CheckCircle2, Sparkles, TrendingUp } from 'lucide-react';
 import { useMyWeeklyDutyStats } from '../hooks/useDutyQueries';
+import { useAppConfig } from '@/hooks/useAppConfig';
 
 interface DutyWeeklyProgressProps {
   profile: any;
@@ -22,10 +23,14 @@ export default function DutyWeeklyProgress({
   currentSession,
   liveDutySeconds = 0,
 }: DutyWeeklyProgressProps) {
-  // Target hours: default 20, persisted in localStorage
+  const { config } = useAppConfig();
+  const defaultTarget = config.target_duty_hours > 0 ? config.target_duty_hours : 20;
+
+  // Target hours: defaults to app config, persisted in localStorage
   const [targetHours, setTargetHours] = useState<number>(() => {
     const saved = localStorage.getItem('medic_duty_target_hours');
-    return saved ? Number(saved) : 20;
+    const parsed = saved ? Number(saved) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultTarget;
   });
 
   const handleSetTarget = (h: number) => {
@@ -35,9 +40,9 @@ export default function DutyWeeklyProgress({
 
   const { data: stats } = useMyWeeklyDutyStats(profile?.discord_id);
 
-  // Live minutes from active duty shift
+  // Live minutes from active duty shift (preserved while on break too!)
   const isShiftActive = currentSession?.status === 'on_duty' || currentSession?.status === 'on_break';
-  const liveMinutes = currentSession?.status === 'on_duty' ? Math.floor(liveDutySeconds / 60) : 0;
+  const liveMinutes = isShiftActive ? Math.floor(liveDutySeconds / 60) : 0;
 
   const completedMinutes = stats?.totalMinutes || 0;
   const totalAccumulatedMinutes = completedMinutes + liveMinutes;
@@ -119,7 +124,7 @@ export default function DutyWeeklyProgress({
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2">
-            <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight font-mono">
+            <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
               {totalAccumulatedHours}{' '}
               <span className="text-xs font-semibold text-slate-500 font-sans">ชม.</span>{' '}
               {remainingMinutes}{' '}

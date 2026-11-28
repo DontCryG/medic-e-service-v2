@@ -216,6 +216,7 @@ pub async fn review_leave(
         st.db
             .update("users", &[("discord_id", db::eq(&leave.discord_id))], &resign_body)
             .await?;
+        st.auth_cache.invalidate_discord_id(&leave.discord_id).await;
     }
 
     // In-app notification to requester

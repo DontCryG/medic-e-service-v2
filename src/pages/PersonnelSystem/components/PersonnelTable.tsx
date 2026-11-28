@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Users, Search, Edit2, Trash2, Clock } from 'lucide-react';
 import { getInitial } from '../utils/personnelUtils';
+import { isAdmin } from '@/utils/permissions';
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
 
@@ -97,7 +98,7 @@ const PersonnelTable = memo(function PersonnelTable({
               <p className="text-[11px] text-slate-400 m-0 mt-0.5 font-normal">รายชื่อเจ้าหน้าที่ สิทธิ์การใช้งาน และตำแหน่งในหน่วยงาน</p>
             </div>
           </div>
-          <span className="text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
+          <span className="text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md tabular-nums">
             ทั้งหมด {filteredUsers.length} คน
           </span>
         </div>
@@ -139,7 +140,7 @@ const PersonnelTable = memo(function PersonnelTable({
                     <td className="p-3 text-slate-700 text-sm font-medium align-middle">{user.positions?.name || '-'}</td>
                     <td className="p-3 align-middle">
                       <span className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-block capitalize ${
-                        user.role === "admin" || user.role === "superadmin" 
+                        isAdmin(user.role) 
                           ? "bg-red-50 text-red-600 border border-red-200" 
                           : user.role === "medic" 
                           ? "bg-purple-50 text-purple-700 border border-purple-200" 
@@ -154,6 +155,8 @@ const PersonnelTable = memo(function PersonnelTable({
                     <td className="p-3 align-middle">
                       <div className="flex gap-1.5 justify-end">
                         <button 
+                          type="button"
+                          aria-label={`แก้ไขข้อมูล ${user.ic_name}`}
                           className="w-7 h-7 rounded-md border border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors flex items-center justify-center cursor-pointer" 
                           onClick={() => onEditClick(user)} 
                           title="แก้ไขข้อมูล"
@@ -161,6 +164,8 @@ const PersonnelTable = memo(function PersonnelTable({
                           <Edit2 size={15} />
                         </button>
                         <button 
+                          type="button"
+                          aria-label={`เพิ่มเวลาเวรย้อนหลัง ${user.ic_name}`}
                           className="w-7 h-7 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors flex items-center justify-center cursor-pointer" 
                           onClick={() => onAddDutyClick(user)} 
                           title="เพิ่มเวลาเวรย้อนหลัง"
@@ -169,6 +174,8 @@ const PersonnelTable = memo(function PersonnelTable({
                         </button>
                         {user.discord_id !== profile?.discord_id && (
                           <button 
+                            type="button"
+                            aria-label={`พ้นสภาพ ${user.ic_name}`}
                             className="w-7 h-7 rounded-md border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors flex items-center justify-center cursor-pointer" 
                             onClick={() => onDeleteUser(user)} 
                             title="พ้นสภาพ"
