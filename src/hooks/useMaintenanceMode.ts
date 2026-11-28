@@ -31,10 +31,7 @@ export function useMaintenanceMode() {
         .eq('key', 'maintenance_mode')
         .maybeSingle();
 
-      if (error) {
-        console.error('Error fetching maintenance_mode:', error);
-        return DEFAULT_MAINTENANCE;
-      }
+      if (error) throw error;
 
       if (!data || !data.value) {
         return DEFAULT_MAINTENANCE;

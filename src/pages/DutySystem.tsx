@@ -11,7 +11,6 @@ import { useQuery } from '@tanstack/react-query';
 // Import our new hooks
 import { useCurrentSession, useLiveUsers, useDutyHistory } from './DutySystem/hooks/useDutyQueries';
 import { useClockIn, useToggleBreak, useClockOut, useAdminToggleBreak, useAdminClockOut, useAutoClockOut } from './DutySystem/hooks/useDutyMutations';
-import { useDutyRealtime } from './DutySystem/hooks/useDutyRealtime';
 import { enterpriseSwal, showConfirmDialog } from '@/utils/alert';
 
 
@@ -58,10 +57,7 @@ export default function DutySystem({ profile }: DutySystemProps) {
     enabled: isAdmin
   });
   
-  // Real-time synchronization
-  useDutyRealtime();
-
-  // Queries
+  // Queries (realtime handled globally by useAppRealtime)
   const { data: currentSession, isLoading: loadingSession } = useCurrentSession(profile?.discord_id);
   const { data: liveUsers = [], isLoading: loadingLive } = useLiveUsers();
   const { data: historyData } = useDutyHistory(

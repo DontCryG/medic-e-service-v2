@@ -1,5 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { 
   Database, 
   Sparkles, 
@@ -16,15 +19,19 @@ import {
 import { api } from '@/lib/api';
 import { showConfirmDialog, showSuccessAlert, showErrorAlert } from '@/utils/alert';
 
-interface CleanupConfig {
-  autoEnabled: boolean;
-  staleShiftEnabled: boolean;
-  staleShiftHours: number;
-  queueResetEnabled: boolean;
-  dutyRetentionDays: number;
-  leaveRetentionDays: number;
-  auditRetentionDays: number;
-}
+const cleanupConfigSchema = z.object({
+  autoEnabled: z.boolean(),
+  staleShiftEnabled: z.boolean(),
+  staleShiftHours: z.number().min(0).max(72),
+  queueResetEnabled: z.boolean(),
+  dutyRetentionDays: z.number().min(0).max(3650),
+  leaveRetentionDays: z.number().min(0).max(3650),
+  auditRetentionDays: z.number().min(0).max(3650).refine((v) => v === 0 || v >= 30, {
+    message: 'ต้องเป็น 0 (ไม่ลบ) หรืออย่างน้อย 30 วัน',
+  }),
+});
+
+type CleanupConfig = z.infer<typeof cleanupConfigSchema>;
 
 interface CleanupReport {
   staleShiftsClosed: number;
@@ -63,13 +70,18 @@ export default function DatabaseSettings() {
     staleTime: 10 * 1000,
   });
 
-  const [form, setForm] = useState<CleanupConfig>(DEFAULT_CONFIG);
+  const { watch, setValue, reset, handleSubmit } = useForm<CleanupConfig>({
+    resolver: zodResolver(cleanupConfigSchema),
+    defaultValues: DEFAULT_CONFIG,
+  });
+
+  const form = watch();
 
   useEffect(() => {
     if (statusData?.config) {
-      setForm(statusData.config);
+      reset(statusData.config);
     }
-  }, [statusData]);
+  }, [statusData, reset]);
 
   const saveMutation = useMutation({
     mutationFn: async (cfg: CleanupConfig) => {
@@ -90,8 +102,10 @@ export default function DatabaseSettings() {
     },
     onSuccess: (data: CleanupReport) => {
       queryClient.invalidateQueries({ queryKey: ['db_cleanup_status'] });
-      queryClient.invalidateQueries({ queryKey: ['duty_logs'] });
-      queryClient.invalidateQueries({ queryKey: ['queue_status'] });
+      queryClient.invalidateQueries({ queryKey: ['duty'] });
+      queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+      queryClient.invalidateQueries({ queryKey: ['leaves'] });
+      queryClient.invalidateQueries({ queryKey: ['salary'] });
 
       const totalItems = 
         data.staleShiftsClosed + 
@@ -116,8 +130,8 @@ export default function DatabaseSettings() {
     },
   });
 
-  const handleSave = () => {
-    saveMutation.mutate(form);
+  const onSave = (data: CleanupConfig) => {
+    saveMutation.mutate(data);
   };
 
   const handleCleanNow = async () => {
@@ -245,7 +259,7 @@ export default function DatabaseSettings() {
           <input
             type="checkbox"
             checked={form.autoEnabled}
-            onChange={(e) => setForm({ ...form, autoEnabled: e.target.checked })}
+            onChange={(e) => setValue('autoEnabled', e.target.checked)}
             className="sr-only peer"
           />
           <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
@@ -267,7 +281,7 @@ export default function DatabaseSettings() {
               <input
                 type="checkbox"
                 checked={form.staleShiftEnabled}
-                onChange={(e) => setForm({ ...form, staleShiftEnabled: e.target.checked })}
+                onChange={(e) => setValue('staleShiftEnabled', e.target.checked)}
                 className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
               />
             </div>
@@ -279,7 +293,7 @@ export default function DatabaseSettings() {
             <span className="text-xs font-semibold text-slate-700">ตัดออกเวรเมื่อเข้าเวรค้างเกิน:</span>
             <select
               value={form.staleShiftHours}
-              onChange={(e) => setForm({ ...form, staleShiftHours: Number(e.target.value) })}
+              onChange={(e) => setValue('staleShiftHours', Number(e.target.value))}
               disabled={!form.staleShiftEnabled}
               className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800 disabled:bg-slate-100"
             >
@@ -304,7 +318,7 @@ export default function DatabaseSettings() {
               <input
                 type="checkbox"
                 checked={form.queueResetEnabled}
-                onChange={(e) => setForm({ ...form, queueResetEnabled: e.target.checked })}
+                onChange={(e) => setValue('queueResetEnabled', e.target.checked)}
                 className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
               />
             </div>
@@ -339,7 +353,7 @@ export default function DatabaseSettings() {
             <span className="text-xs font-semibold text-slate-700">เก็บบันทึกย้อนหลังไว้:</span>
             <select
               value={form.dutyRetentionDays}
-              onChange={(e) => setForm({ ...form, dutyRetentionDays: Number(e.target.value) })}
+              onChange={(e) => setValue('dutyRetentionDays', Number(e.target.value))}
               className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
             >
               <option value={30}>30 วัน (1 เดือน)</option>
@@ -370,11 +384,11 @@ export default function DatabaseSettings() {
             <span className="text-xs font-semibold text-slate-700">เก็บบันทึกย้อนหลังไว้:</span>
             <select
               value={form.leaveRetentionDays}
-              onChange={(e) => setForm({ 
-                ...form, 
-                leaveRetentionDays: Number(e.target.value),
-                auditRetentionDays: Number(e.target.value)
-              })}
+              onChange={(e) => {
+                const days = Number(e.target.value);
+                setValue('leaveRetentionDays', days);
+                setValue('auditRetentionDays', days);
+              }}
               className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
             >
               <option value={30}>30 วัน (1 เดือน)</option>
@@ -394,7 +408,8 @@ export default function DatabaseSettings() {
           <span>การตั้งค่าจะมีผลกับระบบเบื้องหลัง Rust Backend และทำงานตลอด 24 ชั่วโมง</span>
         </div>
         <button
-          onClick={handleSave}
+          type="button"
+          onClick={handleSubmit(onSave)}
           disabled={saveMutation.isPending}
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
         >

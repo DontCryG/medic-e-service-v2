@@ -3,7 +3,7 @@ import { X, ShieldAlert, UserCog } from 'lucide-react';
 import { getInitial } from '../utils/personnelUtils';
 import SmartSelect from '../../../components/common/SmartSelect';
 import { api } from '@/lib/api';
-import toast from 'react-hot-toast';
+import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
@@ -49,11 +49,11 @@ export default function EditPersonnelModal({
         position_id: data.position_id || null,
       });
 
-      toast.success('บันทึกข้อมูลบุคลากรสำเร็จ');
+      showToastSuccess('บันทึกข้อมูลบุคลากรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['users'] });
       onSuccess();
     } catch (error: any) {
-      toast.error('เกิดข้อผิดพลาด: ' + error.message);
+      showToastError('เกิดข้อผิดพลาด: ' + error.message);
     } finally {
       setIsSaving(false);
     }

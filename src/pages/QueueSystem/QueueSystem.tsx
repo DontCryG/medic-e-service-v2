@@ -56,7 +56,8 @@ export function QueueSystem() {
                 className="px-3 py-1.5 text-xs bg-white border border-slate-200/80 rounded-lg outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-500/20 w-44 transition-all placeholder:text-slate-400 font-medium"
               />
               <button 
-                onClick={(e) => { e.currentTarget.disabled = true; handleAddVolunteer(); }}
+                type="button"
+                onClick={handleAddVolunteer}
                 disabled={!volunteerName.trim() || isProcessing}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white rounded-lg text-xs font-bold transition-all shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer whitespace-nowrap shrink-0"
               >

@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useUsers } from '@/hooks/useUsers';
 import { showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import { X, Award } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
@@ -24,8 +24,16 @@ interface SpecialDutyModalProps {
 
 export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
   const queryClient = useQueryClient();
-  const [users, setUsers] = useState<any[]>([]);
+  const { data: usersData } = useUsers();
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const users = useMemo(
+    () =>
+      (usersData?.raw || [])
+        .filter((u: any) => u.role !== 'user' && u.role !== 'resigned')
+        .sort((a: any, b: any) => (a.ic_name || '').localeCompare(b.ic_name || '')),
+    [usersData]
+  );
 
   const { control, handleSubmit, watch, register, formState: { errors } } = useForm<SpecialDutyFormValues>({
     resolver: zodResolver(specialDutySchema),
@@ -34,20 +42,6 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
       dutyType: 'exam_doctor'
     }
   });
-
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const fetchUsers = async () => {
-    const { data } = await supabase
-      .from('users')
-      .select('discord_id, ic_name')
-      .neq('role', 'user')
-      .neq('role', 'resigned')
-      .order('ic_name');
-    if (data) setUsers(data);
-  };
 
   const onSubmit = async (data: SpecialDutyFormValues) => {
     setIsSubmitting(true);

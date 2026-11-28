@@ -36,6 +36,7 @@ export default function CategorizedSettings() {
   
   // Local state for all fields so user can type freely
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [dirtyKeys, setDirtyKeys] = useState<Record<string, boolean>>({});
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
 
   // New Custom Setting Modal state
@@ -45,26 +46,31 @@ export default function CategorizedSettings() {
   const [newCustomValue, setNewCustomValue] = useState('');
   const [newCustomType, setNewCustomType] = useState<'number' | 'text'>('text');
 
-  // Sync initial values from rawSettings / defaults
-  useEffect(() => {
-    const initial: Record<string, string> = {};
-    for (const def of SETTING_DEFINITIONS) {
-      const dbRow = rawSettings.find((r: any) => r.key === def.key);
-      initial[def.key] = dbRow ? String(dbRow.value) : def.defaultValue;
-    }
-    // Also include custom settings that are in DB but not in catalog
-    for (const r of rawSettings) {
-      if (!initial[r.key] && r.key !== 'maintenance_mode') {
-        initial[r.key] = String(r.value);
-      }
-    }
-    setFormValues(initial);
-  }, [rawSettings]);
+  const isInternalSystemKey = (key: string) =>
+    key === 'maintenance_mode' || key === 'queue_volunteers' || key.startsWith('db_cleanup_');
 
-  // Identify any custom keys in DB
+  // Sync values from rawSettings / defaults without clobbering dirty inputs during Realtime updates
+  useEffect(() => {
+    setFormValues((prev) => {
+      const next: Record<string, string> = { ...prev };
+      for (const def of SETTING_DEFINITIONS) {
+        if (dirtyKeys[def.key]) continue;
+        const dbRow = rawSettings.find((r: any) => r.key === def.key);
+        next[def.key] = dbRow ? String(dbRow.value) : def.defaultValue;
+      }
+      for (const r of rawSettings) {
+        if (!isInternalSystemKey(r.key) && !dirtyKeys[r.key] && !(r.key in next)) {
+          next[r.key] = String(r.value);
+        }
+      }
+      return next;
+    });
+  }, [rawSettings, dirtyKeys]);
+
+  // Identify any custom keys in DB (excluding protected internal keys)
   const customSettings = useMemo(() => {
     return rawSettings
-      .filter((r: any) => !SETTING_DEFINITIONS.some(d => d.key === r.key) && r.key !== 'maintenance_mode')
+      .filter((r: any) => !SETTING_DEFINITIONS.some(d => d.key === r.key) && !isInternalSystemKey(r.key))
       .map((r: any) => ({
         key: r.key,
         label: r.description || r.key,
@@ -102,6 +108,7 @@ export default function CategorizedSettings() {
   }, [allDefinitions, activeCategory, searchTerm]);
 
   const handleChange = (key: string, value: string) => {
+    setDirtyKeys(prev => ({ ...prev, [key]: true }));
     setFormValues(prev => ({ ...prev, [key]: value }));
   };
 
@@ -114,6 +121,11 @@ export default function CategorizedSettings() {
         description: def.label,
         type: def.type
       });
+      setDirtyKeys(prev => {
+        const copy = { ...prev };
+        delete copy[def.key];
+        return copy;
+      });
       setSavedKeys(prev => ({ ...prev, [def.key]: true }));
       setTimeout(() => {
         setSavedKeys(prev => ({ ...prev, [def.key]: false }));
@@ -125,6 +137,7 @@ export default function CategorizedSettings() {
   };
 
   const handleResetToDefault = (def: SettingDefinition) => {
+    setDirtyKeys(prev => ({ ...prev, [def.key]: true }));
     setFormValues(prev => ({ ...prev, [def.key]: def.defaultValue }));
   };
 
@@ -136,8 +149,12 @@ export default function CategorizedSettings() {
       confirmButtonColor: '#ef4444'
     });
     if (confirm.isConfirmed) {
-      await deleteMutation.mutateAsync(key);
-      showSuccessAlert('ลบสำเร็จ', `ลบการตั้งค่า ${key} เรียบร้อยแล้ว`);
+      try {
+        await deleteMutation.mutateAsync(key);
+        showSuccessAlert('ลบสำเร็จ', `ลบการตั้งค่า ${key} เรียบร้อยแล้ว`);
+      } catch (err: any) {
+        showErrorAlert('ลบไม่สำเร็จ', err?.message || 'เกิดข้อผิดพลาดในการลบข้อมูล');
+      }
     }
   };
 
@@ -153,6 +170,7 @@ export default function CategorizedSettings() {
         });
       });
       await Promise.all(promises);
+      setDirtyKeys({});
       showSuccessAlert('บันทึกทั้งหมดสำเร็จ!', `อัปเดตการตั้งค่าจำนวน ${filteredDefinitions.length} รายการเรียบร้อยแล้ว`);
     } catch (err: any) {
       showErrorAlert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกข้อมูลทั้งหมดได้');
@@ -164,7 +182,7 @@ export default function CategorizedSettings() {
     if (!newCustomKey.trim()) return;
     try {
       await saveMutation.mutateAsync({
-        key: newCustomKey.trim().toLowerCase().replace(/\\s+/g, '_'),
+        key: newCustomKey.trim().toLowerCase().replace(/\s+/g, '_'),
         value: newCustomValue,
         description: newCustomLabel.trim() || newCustomKey.trim(),
         type: newCustomType
@@ -508,8 +526,13 @@ export default function CategorizedSettings() {
 
       {/* Add Custom Setting Modal */}
       {isAddingCustom && (
-        <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-98 duration-150">
+        <div
+          className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="เพิ่มการตั้งค่ากำหนดเอง"
+        >
+          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-98 duration-150 overscroll-contain">
             <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-white">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 flex items-center justify-center">
@@ -519,10 +542,11 @@ export default function CategorizedSettings() {
               </div>
               <button 
                 type="button"
+                aria-label="ปิดหน้าต่าง"
                 onClick={() => setIsAddingCustom(false)}
-                className="text-slate-400 hover:text-slate-700 border-none bg-transparent cursor-pointer p-1"
+                className="text-slate-400 hover:text-slate-700 border-none bg-transparent cursor-pointer p-1 rounded-lg hover:bg-slate-100 transition-colors"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 

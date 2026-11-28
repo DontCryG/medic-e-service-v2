@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { showErrorAlert } from '@/utils/alert';
-import toast from 'react-hot-toast';
+import { showErrorAlert, showToastSuccess } from '@/utils/alert';
 import { leaveKeys } from './useLeaveQueries';
 
 interface CreateLeaveParams {
@@ -25,7 +24,7 @@ export function useCreateLeave() {
       });
     },
     onSuccess: () => {
-      toast.success('ยื่นใบลาสำเร็จ');
+      showToastSuccess('ยื่นใบลาสำเร็จ');
       queryClient.invalidateQueries({ queryKey: leaveKeys.all });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -50,7 +49,7 @@ export function useUpdateLeaveStatus() {
       await api.leave.review({ id, status, admin_comment });
     },
     onSuccess: (_, variables) => {
-      toast.success(variables.status === 'approved' ? 'อนุมัติการลาสำเร็จ' : 'ปฏิเสธการลาสำเร็จ');
+      showToastSuccess(variables.status === 'approved' ? 'อนุมัติการลาสำเร็จ' : 'ปฏิเสธการลาสำเร็จ');
       queryClient.invalidateQueries({ queryKey: leaveKeys.all });
       queryClient.invalidateQueries({ queryKey: ['users'] });
     },
@@ -68,7 +67,7 @@ export function useDeleteLeave() {
       await api.leave.delete(id);
     },
     onSuccess: () => {
-      toast.success('ลบคำขอลาสำเร็จ');
+      showToastSuccess('ลบคำขอลาสำเร็จ');
       queryClient.invalidateQueries({ queryKey: leaveKeys.all });
     },
     onError: (err: any) => {

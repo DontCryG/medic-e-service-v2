@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
+import { useQuery } from '@tanstack/react-query';
 import { X, ClipboardList, CalendarDays, Clock, AlertTriangle } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
 import SmartDatePicker from '../../../components/common/SmartDatePicker';
@@ -47,11 +48,43 @@ interface LeaveRequestModalProps {
 
 export default function LeaveRequestModal({ onClose, profile }: LeaveRequestModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [dutyDaysCount, setDutyDaysCount] = useState<number | null>(null);
-  const [hasUsedVacation, setHasUsedVacation] = useState<boolean | null>(null);
   const createLeaveMutation = useCreateLeave();
   const { config } = useAppConfig();
   const vacationMinDays = config.vacation_min_duty_days || 30;
+
+  const { data: eligibility } = useQuery({
+    queryKey: ['leave_eligibility', profile?.discord_id],
+    enabled: !!profile?.discord_id,
+    queryFn: async () => {
+      const [vacRes, dutyRes] = await Promise.all([
+        supabase
+          .from('leave_requests')
+          .select('id')
+          .eq('discord_id', profile.discord_id)
+          .eq('leave_type', 'vacation')
+          .in('status', ['pending', 'approved']),
+        supabase
+          .from('duty_logs')
+          .select('clock_in')
+          .eq('discord_id', profile.discord_id)
+          .eq('status', 'completed'),
+      ]);
+      if (vacRes.error) throw vacRes.error;
+      if (dutyRes.error) throw dutyRes.error;
+
+      const days = new Set(
+        (dutyRes.data || []).map((log) => format(new Date(log.clock_in), 'yyyy-MM-dd'))
+      );
+      return {
+        hasUsedVacation: Boolean(vacRes.data && vacRes.data.length > 0),
+        dutyDaysCount: days.size,
+      };
+    },
+    staleTime: 30 * 1000,
+  });
+
+  const dutyDaysCount = eligibility ? eligibility.dutyDaysCount : null;
+  const hasUsedVacation = eligibility ? eligibility.hasUsedVacation : null;
 
   const { control, handleSubmit, watch, setValue, formState: { errors } } = useForm<LeaveFormValues>({
     resolver: zodResolver(leaveSchema),
@@ -66,39 +99,6 @@ export default function LeaveRequestModal({ onClose, profile }: LeaveRequestModa
   const leaveType = watch('leaveType');
   const startDate = watch('startDate');
   const endDate = watch('endDate');
-
-  useEffect(() => {
-    if (!profile?.discord_id) return;
-    
-    // Check vacation usage
-    supabase
-      .from('leave_requests')
-      .select('id')
-      .eq('discord_id', profile.discord_id)
-      .eq('leave_type', 'vacation')
-      .in('status', ['pending', 'approved'])
-      .then(({ data }) => {
-        setHasUsedVacation(!!(data && data.length > 0));
-      });
-
-    // Check duty days
-    supabase
-      .from('duty_logs')
-      .select('clock_in')
-      .eq('discord_id', profile.discord_id)
-      .eq('status', 'completed')
-      .then(({ data }) => {
-        if (data) {
-          const days = new Set(data.map(log => {
-            const d = new Date(log.clock_in);
-            return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-          }));
-          setDutyDaysCount(days.size);
-        } else {
-          setDutyDaysCount(0);
-        }
-      });
-  }, [profile?.discord_id]);
 
   useEffect(() => {
     if (startDate && endDate && leaveType !== 'resign') {
@@ -131,35 +131,19 @@ export default function LeaveRequestModal({ onClose, profile }: LeaveRequestModa
 
   const onSubmit = async (data: LeaveFormValues) => {
     if (!profile?.discord_id) return;
-    
+
     const finalEndDate = data.leaveType === 'resign' ? data.startDate : (data.endDate as Date);
-    
+
     if (data.leaveType === 'vacation') {
-      const { data: pastVacations } = await supabase
-        .from('leave_requests')
-        .select('id')
-        .eq('discord_id', profile.discord_id)
-        .eq('leave_type', 'vacation')
-        .in('status', ['pending', 'approved']);
-      
-      if (pastVacations && pastVacations.length > 0) {
+      if (hasUsedVacation) {
         showErrorAlert('ไม่สามารถลางานได้', 'คุณเคยใช้สิทธิ์ลาพักร้อนไปแล้ว (สิทธิ์ 1 ครั้ง/ปี)');
         return;
       }
-
-      const { data: dutyLogs } = await supabase
-        .from('duty_logs')
-        .select('clock_in')
-        .eq('discord_id', profile.discord_id)
-        .eq('status', 'completed');
-      
-      const distinctDays = new Set((dutyLogs || []).map(log => {
-        const d = new Date(log.clock_in);
-        return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      }));
-
-      if (distinctDays.size < vacationMinDays) {
-        showErrorAlert('ไม่สามารถลางานได้', `คุณต้องเข้าเวรให้ครบ ${vacationMinDays} วันก่อนจึงจะลาพักร้อนได้ (ปัจจุบันเข้าเวรไปแล้ว ${distinctDays.size} วัน)`);
+      if ((dutyDaysCount ?? 0) < vacationMinDays) {
+        showErrorAlert(
+          'ไม่สามารถลางานได้',
+          `คุณต้องเข้าเวรให้ครบ ${vacationMinDays} วันก่อนจึงจะลาพักร้อนได้ (ปัจจุบันเข้าเวรไปแล้ว ${dutyDaysCount ?? 0} วัน)`
+        );
         return;
       }
     }

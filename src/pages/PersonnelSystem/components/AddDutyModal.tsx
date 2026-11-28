@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X, CalendarPlus, Clock } from 'lucide-react';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
 import { api } from '@/lib/api';
-import toast from 'react-hot-toast';
+import { showToastSuccess, showToastError } from '@/utils/alert';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
@@ -62,7 +62,7 @@ export default function AddDutyModal({
 
   const onSubmit = async (data: DutyFormValues) => {
     if (!duration || (duration.hours === 0 && duration.minutes === 0)) {
-      toast.error('ไม่สามารถเพิ่มเวรที่ไม่มีระยะเวลาทำงานได้');
+      showToastError('ไม่สามารถเพิ่มเวรที่ไม่มีระยะเวลาทำงานได้');
       return;
     }
     
@@ -76,12 +76,12 @@ export default function AddDutyModal({
         duty_type: data.duty_type || 'manual_add',
       });
 
-      toast.success('เพิ่มเวรย้อนหลังสำเร็จ');
+      showToastSuccess('เพิ่มเวรย้อนหลังสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['duty'] });
       queryClient.invalidateQueries({ queryKey: ['salary'] });
       onSuccess();
     } catch (error: any) {
-      toast.error('เกิดข้อผิดพลาด: ' + error.message);
+      showToastError('เกิดข้อผิดพลาด: ' + error.message);
     } finally {
       setIsSaving(false);
     }

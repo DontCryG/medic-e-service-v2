@@ -161,8 +161,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
       // Invalidate queries so lists update everywhere
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
-      queryClient.invalidateQueries({ queryKey: ['duty_logs'] });
-      queryClient.invalidateQueries({ queryKey: ['duty', 'session'] });
+      queryClient.invalidateQueries({ queryKey: ['duty'] });
 
       showSuccessAlert('บันทึกสำเร็จ!', 'อัปเดตข้อมูลโปรไฟล์ส่วนตัวของคุณเรียบร้อยแล้ว');
       onClose();

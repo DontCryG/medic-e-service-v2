@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Settings, Users, Shield, Sliders, RefreshCw, Wrench, Database } from 'lucide-react';
+import { Settings, Users, Shield, Sliders, Wrench, Database } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
-import { showConfirmDialog, showSuccessAlert } from '@/utils/alert';
-import { broadcastForceReload } from '@/hooks/useAppRealtime';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 
 import PositionSettings from './SystemSettings/components/PositionSettings';
@@ -17,22 +15,6 @@ export default function SystemSettings() {
   const [activeTab, setActiveTab] = useState<Tab>('system');
   const { data: maintenance } = useMaintenanceMode();
 
-  const handleForceRefresh = async () => {
-    const result = await showConfirmDialog({
-      title: 'บังคับ Refresh หน้าจอ?',
-      text: 'การกระทำนี้จะสั่งให้หน้าเว็บของผู้ใช้งานทุกคน (ที่กำลังเปิดเว็บอยู่) ถูก Refresh ใหม่ทันที เพื่ออัปเดตโค้ดล่าสุด',
-      icon: 'warning',
-      confirmButtonText: 'ใช่, บังคับ Refresh',
-      confirmButtonColor: '#ef4444'
-    });
-
-    if (result.isConfirmed) {
-      broadcastForceReload();
-      await showSuccessAlert('สำเร็จ!', 'ส่งคำสั่ง Refresh ไปยังทุกคนแล้ว');
-      window.location.reload();
-    }
-  };
-
   return (
     <div className="w-full max-w-[1400px] mx-auto flex flex-col gap-6 animate-in fade-in duration-200">
       <PageHeader
@@ -41,16 +23,6 @@ export default function SystemSettings() {
         icon={<Settings size={18} />}
         iconTheme="orange"
         badge={{ label: 'ระบบจัดการ (Admin Only)', variant: 'admin' }}
-        actions={
-          <button 
-            onClick={handleForceRefresh}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 font-semibold text-xs bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer shadow-2xs"
-            title="ส่งคำสั่งรีเฟรชหน้าต่างของผู้ใช้ทุกคน"
-          >
-            <RefreshCw size={14} />
-            Force Refresh All Users
-          </button>
-        }
       />
 
       <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200/80 w-fit mb-4 overflow-x-auto max-w-full">

@@ -1,9 +1,8 @@
 import { useState, useMemo, lazy, Suspense } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { showConfirmDialog } from '@/utils/alert';
+import { showConfirmDialog, showToastSuccess, showToastError } from '@/utils/alert';
 import { escapeHtml } from '@/utils/sanitize';
-import toast from 'react-hot-toast';
 import { Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 
@@ -84,13 +83,12 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
     });
 
     if (result.isConfirmed) {
-      const toastId = toast.loading('กำลังลบข้อมูล...');
       try {
         await api.admin.deleteUser(user.discord_id);
-        toast.success('ลบข้อมูลสำเร็จ', { id: toastId });
+        showToastSuccess('ลบข้อมูลสำเร็จ');
         queryClient.invalidateQueries({ queryKey: ['users'] });
       } catch (error: any) {
-        toast.error('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถลบข้อมูลได้'), { id: toastId });
+        showToastError('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถลบข้อมูลได้'));
       }
     }
   };

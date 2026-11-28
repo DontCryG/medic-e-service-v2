@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { showErrorAlert } from '@/utils/alert';
-import toast from 'react-hot-toast';
+import { showErrorAlert, showToastSuccess } from '@/utils/alert';
 import { salaryKeys } from './useSalaryQueries';
 
 export function useUpdateDutyLog() {
@@ -21,7 +20,7 @@ export function useUpdateDutyLog() {
       });
     },
     onSuccess: () => {
-      toast.success('แก้ไขประวัติเวรสำเร็จ');
+      showToastSuccess('แก้ไขประวัติเวรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: salaryKeys.all });
       queryClient.invalidateQueries({ queryKey: ['duty'] });
     },
@@ -39,7 +38,7 @@ export function useDeleteDutyLog() {
       await api.duty.adminDelete(id);
     },
     onSuccess: () => {
-      toast.success('ลบประวัติเวรสำเร็จ');
+      showToastSuccess('ลบประวัติเวรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: salaryKeys.all });
       queryClient.invalidateQueries({ queryKey: ['duty'] });
     },

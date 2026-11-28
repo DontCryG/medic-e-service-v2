@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
-import { showErrorAlert, enterpriseSwal } from '@/utils/alert';
-import toast from 'react-hot-toast';
+import { showErrorAlert, showToastSuccess, enterpriseSwal } from '@/utils/alert';
 import { dutyKeys } from './useDutyQueries';
 import { salaryKeys } from '../../SalarySystem/hooks/useSalaryQueries';
 
@@ -13,7 +12,7 @@ export function useClockIn() {
       await api.duty.clockIn(discordId);
     },
     onSuccess: () => {
-      toast.success('เข้าเวรสำเร็จ');
+      showToastSuccess('เข้าเวรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: dutyKeys.all });
       queryClient.invalidateQueries({ queryKey: salaryKeys.all });
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
@@ -34,7 +33,7 @@ export function useToggleBreak() {
       return res.data;
     },
     onSuccess: () => {
-      toast.success('เปลี่ยนสถานะสำเร็จ');
+      showToastSuccess('เปลี่ยนสถานะสำเร็จ');
       queryClient.invalidateQueries({ queryKey: dutyKeys.all });
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
     },
@@ -97,9 +96,9 @@ export function useClockOut() {
     },
     onSuccess: (data) => {
       if (data?.deleted) {
-        toast.success('ยกเลิกการเข้าเวรเนื่องจากเวลาไม่ถึง 1 นาที');
+        showToastSuccess('ยกเลิกการเข้าเวรเนื่องจากเวลาไม่ถึง 1 นาที');
       } else {
-        toast.success('ออกเวรสำเร็จ');
+        showToastSuccess('ออกเวรสำเร็จ');
       }
       queryClient.invalidateQueries({ queryKey: dutyKeys.all });
       queryClient.invalidateQueries({ queryKey: salaryKeys.all });
@@ -121,7 +120,7 @@ export function useAdminToggleBreak() {
       return res.data;
     },
     onSuccess: () => {
-      toast.success('เปลี่ยนสถานะการพักเบรกสำเร็จ');
+      showToastSuccess('เปลี่ยนสถานะการพักเบรกสำเร็จ');
       queryClient.invalidateQueries({ queryKey: dutyKeys.all });
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
     },
@@ -142,9 +141,9 @@ export function useAdminClockOut() {
     },
     onSuccess: (data) => {
       if (data?.deleted) {
-        toast.success('ลบการเข้าเวรของแอดมินเนื่องจากเวลาไม่ถึง 1 นาที');
+        showToastSuccess('ลบการเข้าเวรของแอดมินเนื่องจากเวลาไม่ถึง 1 นาที');
       } else {
-        toast.success('บังคับออกเวรสำเร็จ');
+        showToastSuccess('บังคับออกเวรสำเร็จ');
       }
       queryClient.invalidateQueries({ queryKey: dutyKeys.all });
       queryClient.invalidateQueries({ queryKey: salaryKeys.all });

@@ -21,10 +21,29 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router')) return 'vendor-react';
+            if (
+              id.includes('/react/') ||
+              id.includes('\\react\\') ||
+              id.includes('/react-dom/') ||
+              id.includes('\\react-dom\\') ||
+              id.includes('/react-router') ||
+              id.includes('\\react-router') ||
+              id.includes('/scheduler/') ||
+              id.includes('\\scheduler\\')
+            ) {
+              return 'vendor-react';
+            }
             if (id.includes('@supabase')) return 'vendor-supabase';
-            if (id.includes('lucide') || id.includes('framer-motion') || id.includes('sweetalert2') || id.includes('react-hot-toast')) return 'vendor-ui';
-            if (id.includes('date-fns') || id.includes('zod') || id.includes('react-hook-form') || id.includes('zustand') || id.includes('@tanstack')) return 'vendor-utils';
+            if (id.includes('lucide') || id.includes('sweetalert2')) return 'vendor-ui';
+            if (
+              id.includes('date-fns') ||
+              id.includes('zod') ||
+              id.includes('react-hook-form') ||
+              id.includes('zustand') ||
+              id.includes('@tanstack')
+            ) {
+              return 'vendor-utils';
+            }
             return 'vendor-core';
           }
         }

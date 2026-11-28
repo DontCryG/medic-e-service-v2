@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { X, Pencil, Trash2, Save } from 'lucide-react';
 import { useUserDutyLogs } from '../hooks/useSalaryQueries';
 import { useUpdateDutyLog, useDeleteDutyLog } from '../hooks/useSalaryMutations';
-import { showConfirmDialog, showErrorAlert } from '@/utils/alert';
-import toast from 'react-hot-toast';
+import { showConfirmDialog, showErrorAlert, showToastError } from '@/utils/alert';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
@@ -84,7 +83,7 @@ export default function DutyLogEditModal({ user, startDate, endDate, onClose }: 
     }
 
     if (totalDutyMinutes === 0) {
-      toast.error('เวลาเข้าเวรต้องมากกว่า 0 นาที (หากต้องการลบ ให้ใช้ปุ่มลบประวัติแทน)');
+      showToastError('เวลาเข้าเวรต้องมากกว่า 0 นาที (หากต้องการลบ ให้ใช้ปุ่มลบประวัติแทน)');
       return;
     }
 

@@ -51,3 +51,20 @@ export const showInfoAlert = (title: string, text?: string) => {
     text
   });
 };
+
+const toastSwal = Swal.mixin({
+  toast: true,
+  position: 'top-end',
+  showConfirmButton: false,
+  timer: 2500,
+  timerProgressBar: true,
+  customClass: {
+    popup: 'rounded-xl shadow-lg border border-slate-100 font-sans text-xs',
+  },
+});
+
+export const showToastSuccess = (title: string) =>
+  toastSwal.fire({ icon: 'success', title });
+
+export const showToastError = (title: string) =>
+  toastSwal.fire({ icon: 'error', title });

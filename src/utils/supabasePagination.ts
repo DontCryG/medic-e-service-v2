@@ -1,23 +1,39 @@
-export async function fetchAllRows(queryBuilder: any, limit = 1000) {
-  let allData: any[] = [];
+export interface FetchAllOptions {
+  maxPages?: number;
+  orderBy?: string;
+  skipDefaultOrder?: boolean;
+}
+
+export async function fetchAllRows<T = any>(
+  queryBuilder: any,
+  limit = 1000,
+  options?: FetchAllOptions
+): Promise<T[]> {
+  const maxPages = options?.maxPages ?? 50;
+  let orderedQuery = queryBuilder;
+  if (!options?.skipDefaultOrder && typeof queryBuilder?.order === 'function') {
+    orderedQuery = queryBuilder.order(options?.orderBy ?? 'id', { ascending: true });
+  }
+
+  const allData: T[] = [];
   let from = 0;
   let to = limit - 1;
-  let hasMore = true;
+  let page = 0;
 
-  while (hasMore) {
-    const { data, error } = await queryBuilder.range(from, to);
+  while (page < maxPages) {
+    const { data, error } = await orderedQuery.range(from, to);
     if (error) throw error;
-    
+
     if (data && data.length > 0) {
-      allData = [...allData, ...data];
+      allData.push(...data);
+      page++;
       if (data.length < limit) {
-        hasMore = false; // Less than limit means it's the last page
-      } else {
-        from += limit;
-        to += limit;
+        break;
       }
+      from += limit;
+      to += limit;
     } else {
-      hasMore = false; // No more data
+      break;
     }
   }
 

@@ -3,14 +3,14 @@
 Welcome to the **Medic E-Service V2** project. If you are an AI coding assistant (e.g., GitHub Copilot, Cursor, Antigravity, etc.) working on this repository, please adhere to the following architectural guidelines, tech stack constraints, and coding standards.
 
 ## 🛠️ Tech Stack
-- **Framework:** React 18 + TypeScript + Vite
+- **Framework:** React 19 + TypeScript (strict) + Vite
 - **Routing:** React Router v7 (using `createBrowserRouter`)
-- **Styling:** Tailwind CSS
+- **Styling:** Tailwind CSS v4
 - **State Management:** Zustand (Global/Auth), TanStack React Query (Server State)
-- **Backend/BaaS:** Supabase (PostgreSQL, Auth, Realtime)
-- **Forms & Validation:** React Hook Form + Zod
+- **Backend/BaaS:** Rust Axum Backend (`backend/`) + Supabase (PostgreSQL, Auth, Realtime — read-only from browser; all writes via Rust API)
+- **Forms & Validation:** React Hook Form + Zod v4
 - **Icons:** `lucide-react`
-- **UI Components:** Headless/Custom built with Tailwind (No heavy component libraries)
+- **UI Components:** Headless/Custom built with Tailwind + SweetAlert2 (No heavy component libraries, no `react-hot-toast`)
 
 ## 🏗️ Architecture & Patterns
 

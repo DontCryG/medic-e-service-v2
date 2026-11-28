@@ -1,18 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/authStore';
+import { useRealtimeStore } from '@/hooks/useAppRealtime';
 
 // Query keys
 export const dutyKeys = {
   all: ['duty'],
   currentSession: (discordId: string) => [...dutyKeys.all, 'currentSession', discordId],
   liveUsers: () => [...dutyKeys.all, 'liveUsers'],
-  history: (discordId: string, startDate: Date, endDate: Date, page: number, targetDiscordId?: string) => [...dutyKeys.all, 'history', discordId, targetDiscordId || '', startDate?.toISOString(), endDate?.toISOString(), page],
+  history: (discordId: string, startDate: Date | null, endDate: Date | null, page: number, targetDiscordId?: string) => [...dutyKeys.all, 'history', discordId, targetDiscordId || '', startDate?.toISOString() || '', endDate?.toISOString() || '', page],
   myWeeklyStats: (discordId: string, startDate?: Date, endDate?: Date) => [...dutyKeys.all, 'myWeeklyStats', discordId, startDate?.toISOString() || '', endDate?.toISOString() || ''],
 };
 
 // Hook: Fetch Current Session
 export function useCurrentSession(discordId: string | undefined) {
+  const isConnected = useRealtimeStore((s) => s.isConnected);
   return useQuery({
     queryKey: dutyKeys.currentSession(discordId!),
     queryFn: async () => {
@@ -32,14 +34,15 @@ export function useCurrentSession(discordId: string | undefined) {
       return data || null;
     },
     enabled: !!discordId,
-    refetchInterval: 5000,
+    refetchInterval: isConnected ? 30_000 : 5_000,
   });
 }
 
 // Hook: Fetch Live Users (Everyone on duty or break)
 export function useLiveUsers() {
   const { user } = useAuthStore();
-  
+  const isConnected = useRealtimeStore((s) => s.isConnected);
+
   return useQuery({
     queryKey: dutyKeys.liveUsers(),
     queryFn: async () => {
@@ -72,16 +75,16 @@ export function useLiveUsers() {
       }));
     },
     enabled: !!user,
-    refetchInterval: 3000,
+    refetchInterval: isConnected ? 30_000 : 10_000,
   });
 }
 
 // Hook: Fetch Duty History
 export function useDutyHistory(
   discordId: string | undefined, 
-  role: string | undefined, 
-  startDate: Date, 
-  endDate: Date, 
+  _role: string | undefined, 
+  startDate: Date | null, 
+  endDate: Date | null, 
   page: number, 
   itemsPerPage = 50,
   targetDiscordId?: string

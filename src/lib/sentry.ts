@@ -1,24 +1,25 @@
 import * as Sentry from '@sentry/react';
 
-const SENTRY_DSN = 'https://3c13beacc4734a54a69a39dcd4b138c3@o4511930129186816.ingest.us.sentry.io/4511930168967168';
+const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN || '';
 
 export function initSentry() {
+  const enabled = import.meta.env.PROD && Boolean(SENTRY_DSN);
+  if (!enabled) return;
+
   Sentry.init({
     dsn: SENTRY_DSN,
-    environment: import.meta.env.MODE, // 'development' or 'production'
-
-    // Always enabled so errors are captured
-    enabled: true,
+    environment: import.meta.env.MODE,
+    enabled,
 
     // Capture 100% of errors, 10% of performance traces
     tracesSampleRate: 0.1,
 
-    // Attach user info to each error report
+    // Attach user info to each error report while masking PII in replays
     integrations: [
       Sentry.browserTracingIntegration(),
       Sentry.replayIntegration({
-        maskAllText: false,
-        blockAllMedia: false,
+        maskAllText: true,
+        blockAllMedia: true,
       }),
     ],
 
@@ -49,9 +50,6 @@ export function initSentry() {
       return event;
     },
   });
-
-  // Expose Sentry globally for console debugging
-  (window as any).Sentry = Sentry;
 }
 
 /**

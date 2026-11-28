@@ -50,80 +50,99 @@ export function useAnalyticsData(
         console.warn('Rust backend analytics failed, using client-side fallback:', err);
       }
 
-      // 2. Client-side fallback for resilience
-      const usersQuery = supabase
-        .from('users')
-        .select(`
-          discord_id,
-          ic_name,
-          role,
-          positions (
-            name,
-            rank,
-            oc_rate,
-            ic_rate
-          )
-        `)
-        .not('role', 'in', '("user","resigned")');
-      const users = await fetchAllRows(usersQuery);
+      // 2. Client-side fallback for resilience (all 8 queries in parallel)
+      const curStartIso = current.start.toISOString();
+      const curEndIso = current.end.toISOString();
+      const prevStartIso = previous.start.toISOString();
+      const prevEndIso = previous.end.toISOString();
+      const curStartDay = format(current.start, 'yyyy-MM-dd');
+      const curEndDay = format(current.end, 'yyyy-MM-dd');
+      const prevStartDay = format(previous.start, 'yyyy-MM-dd');
+      const prevEndDay = format(previous.end, 'yyyy-MM-dd');
 
-      // 2. Fetch System Settings
-      const settingsQuery = supabase.from('system_settings').select('*');
-      const settingsRows = await fetchAllRows(settingsQuery);
+      const [
+        users,
+        settingsRows,
+        currentLogs,
+        currentLeave,
+        currentQueue,
+        prevLogs,
+        prevLeave,
+        prevQueue,
+      ] = await Promise.all([
+        fetchAllRows(
+          supabase
+            .from('users')
+            .select(`
+              discord_id,
+              ic_name,
+              role,
+              positions (
+                name,
+                rank,
+                oc_rate,
+                ic_rate
+              )
+            `)
+            .not('role', 'in', '("user","resigned")'),
+          1000,
+          { orderBy: 'discord_id' }
+        ),
+        fetchAllRows(
+          supabase.from('system_settings').select('*'),
+          1000,
+          { orderBy: 'key' }
+        ),
+        fetchAllRows(
+          supabase
+            .from('duty_logs')
+            .select('*')
+            .eq('status', 'completed')
+            .gte('clock_in', curStartIso)
+            .lte('clock_in', curEndIso)
+        ),
+        fetchAllRows(
+          supabase
+            .from('leave_requests')
+            .select('*')
+            .lte('start_date', curEndDay)
+            .gte('end_date', curStartDay)
+        ),
+        fetchAllRows(
+          supabase
+            .from('queue_manager_logs')
+            .select('*')
+            .gte('start_time', curStartIso)
+            .lte('start_time', curEndIso)
+        ),
+        fetchAllRows(
+          supabase
+            .from('duty_logs')
+            .select('*')
+            .eq('status', 'completed')
+            .gte('clock_in', prevStartIso)
+            .lte('clock_in', prevEndIso)
+        ),
+        fetchAllRows(
+          supabase
+            .from('leave_requests')
+            .select('*')
+            .lte('start_date', prevEndDay)
+            .gte('end_date', prevStartDay)
+        ),
+        fetchAllRows(
+          supabase
+            .from('queue_manager_logs')
+            .select('*')
+            .gte('start_time', prevStartIso)
+            .lte('start_time', prevEndIso)
+        ),
+      ]);
+
       const settingsMap = (settingsRows || []).reduce((acc: any, s: any) => {
         acc[s.key] = s.type === 'number' ? Number(s.value) : s.value;
         return acc;
       }, {});
-
-      // 3. Current Period Duty Logs
-      const currentLogsQuery = supabase
-        .from('duty_logs')
-        .select('*')
-        .gte('clock_in', current.start.toISOString())
-        .lte('clock_in', current.end.toISOString());
-      const currentLogs = await fetchAllRows(currentLogsQuery);
-
-      // 4. Current Period Leave Requests (overlap check using local calendar dates)
-      const curStartDay = format(current.start, 'yyyy-MM-dd');
-      const curEndDay = format(current.end, 'yyyy-MM-dd');
-      const currentLeaveQuery = supabase
-        .from('leave_requests')
-        .select('*')
-        .lte('start_date', curEndDay)
-        .gte('end_date', curStartDay);
-      const currentLeave = await fetchAllRows(currentLeaveQuery);
-
-      // 5. Current Period Queue Manager Logs
-      const currentQueueQuery = supabase
-        .from('queue_manager_logs')
-        .select('*')
-        .gte('start_time', current.start.toISOString())
-        .lte('start_time', current.end.toISOString());
-      const currentQueue = await fetchAllRows(currentQueueQuery);
-
-      // 6. Previous Period Data (For Growth Comparison)
-      const prevLogsQuery = supabase
-        .from('duty_logs')
-        .select('*')
-        .gte('clock_in', previous.start.toISOString())
-        .lte('clock_in', previous.end.toISOString());
-      const prevLogs = await fetchAllRows(prevLogsQuery);
-
-      const prevStartDay = format(previous.start, 'yyyy-MM-dd');
-      const prevEndDay = format(previous.end, 'yyyy-MM-dd');
-      const prevLeaveQuery = supabase
-        .from('leave_requests')
-        .select('*')
-        .lte('start_date', prevEndDay)
-        .gte('end_date', prevStartDay);
-      const prevLeave = await fetchAllRows(prevLeaveQuery);
-
-      const prevQueueQuery = supabase
-        .from('queue_manager_logs')
-        .select('*')
-        .gte('start_time', previous.start.toISOString())
-        .lte('start_time', previous.end.toISOString());
-      const prevQueue = await fetchAllRows(prevQueueQuery);
 
       // Format typed users for calculateSalary
       const typedUsers = (users || []).map((u: any) => ({

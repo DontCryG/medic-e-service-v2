@@ -178,39 +178,69 @@
   --transition-normal: all 0.3s ease;
 }
 
-*, ::before, ::after {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+@layer base {
+  *, ::before, ::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Typography & Global Inheritance */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.2;
+  }
+
+  p, span, a, label, div,
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+
+  input, select, textarea, button {
+    font-size: 100%;
+    line-height: normal;
+    margin: 0;
+  }
+
+  button {
+    background-color: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    color: inherit;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
 }
 
-html {
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-}
-
-body {
-  font-family: var(--font-sans);
-  background-color: var(--bg-color);
-  color: var(--text-primary);
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Typography & Global Inheritance */
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.2;
-}
-
-p, span, a, label, div,
-input, select, textarea, button {
-  font-family: inherit;
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Force Tailwind .font-sans to explicitly use Prompt */
@@ -412,10 +442,11 @@ input, select, textarea, button {
 }
 
 /* Apply Responsive Proportions */
-body { font-size: var(--font-size-body); }
-h1 { font-size: var(--font-size-h1); }
-h2 { font-size: var(--font-size-h2); }
-button { min-height: var(--button-height); }
+@layer base {
+  body { font-size: var(--font-size-body); }
+  h1 { font-size: var(--font-size-h1); }
+  h2 { font-size: var(--font-size-h2); }
+}
 .card-padding { padding: var(--card-padding); }
 
 /* Custom Tooltip */
@@ -598,25 +629,7 @@ button:active:not(:disabled) {
   position: relative;
 }
 
-/* Basic Reset for Form Elements (Since Preflight is disabled) */
-input, select, textarea, button {
-  font-family: inherit;
-  font-size: 100%;
-  line-height: normal;
-  margin: 0;
-}
-
-button {
-  background-color: transparent;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  color: inherit;
-}
-/* Ensure border-box sizing since Preflight is disabled */
-*, ::before, ::after {
-  box-sizing: border-box;
-}/* Modern React Datepicker Styles */
+/* Modern React Datepicker Styles */
 .react-datepicker {
   border: 1px solid #e2e8f0 !important;
   border-radius: 16px !important;

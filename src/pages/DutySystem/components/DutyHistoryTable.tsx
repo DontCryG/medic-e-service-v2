@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { Clock, Filter, Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import EmptyState from '@/components/common/EmptyState';
-import { enterpriseSwal, showErrorAlert } from '@/utils/alert';
+import { enterpriseSwal, showErrorAlert, showToastSuccess } from '@/utils/alert';
 import SmartDatePicker from '../../../components/common/SmartDatePicker';
 import SmartSelect from '../../../components/common/SmartSelect';
 import { formatDateString, getDutyBadgeInfo } from '../utils/dutyUtils';
 import EditDutyModal from './EditDutyModal';
 import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
 
 interface DoctorOption {
   discord_id: string;
@@ -78,7 +77,7 @@ const DutyHistoryTable = React.memo(function DutyHistoryTable({
     if (result.isConfirmed) {
       try {
         await api.duty.adminDelete(id);
-        toast.success('ลบประวัติเวรสำเร็จ');
+        showToastSuccess('ลบประวัติเวรสำเร็จ');
         queryClient.invalidateQueries({ queryKey: ['duty'] });
         queryClient.invalidateQueries({ queryKey: ['salary'] });
       } catch (err: any) {
