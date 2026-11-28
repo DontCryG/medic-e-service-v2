@@ -14,6 +14,12 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  server: {
+    watch: {
+      // cargo writes/locks binaries under backend/target; watching them crashes Vite (EBUSY) on Windows
+      ignored: ['**/backend/**', '**/supabase/**', '**/graphify-out/**'],
+    },
+  },
   build: {
     sourcemap: false,
     cssCodeSplit: false,
