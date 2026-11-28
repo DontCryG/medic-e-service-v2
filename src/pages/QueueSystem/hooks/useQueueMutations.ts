@@ -1,112 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { showErrorAlert } from '@/utils/alert';
-import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
 import type { QueueStatusType, QueueStatus } from '../types';
-
-export async function saveManagerHistory(discord_id: string, manager_start_time: string) {
-  const start = new Date(manager_start_time);
-  const end = new Date();
-  const durationMins = Math.floor((end.getTime() - start.getTime()) / 60000); 
-
-  if (durationMins === 0) {
-    return;
-  }
-  
-  const { error: insertErr } = await supabase.from('queue_manager_logs').insert([{
-    discord_id,
-    start_time: start.toISOString(),
-    end_time: end.toISOString(),
-    duration_minutes: durationMins
-  }]);
-
-  if (insertErr) {
-    console.error("ERROR INSERTING MANAGER LOG:", insertErr);
-    throw new Error("Failed to save manager log: " + insertErr.message);
-  }
-
-  // === 2-HOUR BONUS LOGIC ===
-  // 1. Get start of today (local time)
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-
-  // 2. Sum manager time for today
-  const { data: todayLogs, error: fetchErr } = await supabase
-    .from('queue_manager_logs')
-    .select('duration_minutes')
-    .eq('discord_id', discord_id)
-    .gte('start_time', todayStart.toISOString());
-  
-  if (fetchErr) {
-    console.error("ERROR FETCHING TODAY LOGS:", fetchErr);
-  }
-
-  const totalTodayMins = (todayLogs || []).reduce((acc, log) => acc + (log.duration_minutes || 0), 0);
-  const previousTotal = totalTodayMins - durationMins;
-
-  // 3. Check if they just crossed the 120 mins (2 hrs) threshold
-  if (previousTotal < 120 && totalTodayMins >= 120) {
-    // Grant +2 Hours Bonus to Duty System
-    const bonusStart = new Date();
-    const bonusEnd = new Date(bonusStart.getTime() + 120 * 60000); // 2 hours later
-    
-    const { error: bonusErr } = await supabase.from('duty_logs').insert([{
-      discord_id,
-      status: 'completed',
-      clock_in: bonusStart.toISOString(),
-      clock_out: bonusEnd.toISOString(),
-      total_break_minutes: 0,
-      total_duty_minutes: 120,
-      duty_type: 'queue_manager_bonus',
-      granted_by: 'system'
-    }]);
-
-    if (bonusErr) {
-      console.error("ERROR INSERTING BONUS:", bonusErr);
-    }
-  }
-}
-
-const clearOtherQueued = async (excludeDiscordId: string) => {
-  // Clear regular doctors by setting status to null
-  await supabase
-    .from('queue_status')
-    .update({ status: null, updated_at: new Date().toISOString() })
-    .eq('status', 'queued')
-    .neq('discord_id', excludeDiscordId);
-  
-  // Clear volunteers
-  const { data: setting } = await supabase.from('system_settings').select('value').eq('key', 'queue_volunteers').maybeSingle();
-  if (setting?.value) {
-    let volunteers: any[] = [];
-    try { volunteers = JSON.parse(setting.value); } catch { /* eslint-disable-next-line no-empty */ }
-    let changed = false;
-    volunteers.forEach((v: any) => {
-      if (v.status === 'queued' && v.id !== excludeDiscordId) {
-        v.status = null;
-        changed = true;
-      }
-    });
-    if (changed) {
-      await supabase.from('system_settings').upsert({
-        key: 'queue_volunteers',
-        value: JSON.stringify(volunteers),
-        description: 'ข้อมูลหมออาสา',
-        type: 'json'
-      });
-    }
-  }
-};
 
 export function useQueueMutations() {
   const queryClient = useQueryClient();
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ 
-      discord_id, 
-      newStatus, 
-    }: { 
-      discord_id: string; 
+    mutationFn: async ({
+      discord_id,
+      newStatus,
+    }: {
+      discord_id: string;
       newStatus: QueueStatusType;
       currentStatusRecord?: QueueStatus | null;
     }) => {
@@ -123,98 +28,50 @@ export function useQueueMutations() {
 
   const updateRemarkMutation = useMutation({
     mutationFn: async ({ discord_id, remark }: { discord_id: string; remark: string }) => {
-      const { error } = await supabase
-        .from('queue_status')
-        .upsert({ discord_id, remark, updated_at: new Date().toISOString() });
-      if (error) throw error;
+      await api.queue.updateRemark(remark, discord_id);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+    },
+    onError: (err: any) => {
+      showErrorAlert('แจ้งเตือน', 'บันทึกหมายเหตุไม่สำเร็จ: ' + err.message);
     }
   });
 
   const addVolunteerMutation = useMutation({
     mutationFn: async (name: string) => {
-      const { data: setting } = await supabase.from('system_settings').select('value').eq('key', 'queue_volunteers').maybeSingle();
-      let volunteers: any[] = [];
-      if (setting?.value) {
-        try { volunteers = JSON.parse(setting.value); } catch { /* eslint-disable-next-line no-empty */ }
-      }
-
-      const volunteerId = name.trim(); // Use name as ID (or discord ID if they pasted one)
-      volunteers.push({
-        id: volunteerId,
-        name: volunteerId,
-        status: null,
-        added_at: new Date().toISOString()
-      });
-
-      // Insert into users table to prevent 409 FK violation when upserting queue_status
-      await supabase.from('users').upsert([{
-        discord_id: volunteerId,
-        ic_name: volunteerId,
-        role: 'user'
-      }], { onConflict: 'discord_id', ignoreDuplicates: true });
-
-      await supabase.from('system_settings').upsert({
-        key: 'queue_volunteers',
-        value: JSON.stringify(volunteers),
-        description: 'รายชื่อหมออาสา',
-        type: 'json'
-      });
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['queue_users'] }); }
-  });
-
-  const updateVolunteerMutation = useMutation({
-    mutationFn: async ({ id, newStatus }: { id: string, newStatus: QueueStatusType | null }) => {
-      if (newStatus === 'queued') {
-        await clearOtherQueued(id);
-      }
-
-      // Ensure user exists in users table (prevent 409 FK violation for volunteers)
-      await supabase.from('users').upsert([{
-        discord_id: id,
-        ic_name: id,
-        role: 'user'
-      }], { onConflict: 'discord_id', ignoreDuplicates: true });
-
-      const { data: setting } = await supabase.from('system_settings').select('value').eq('key', 'queue_volunteers').maybeSingle();
-      if (!setting?.value) return;
-      let volunteers: any[] = [];
-      try { volunteers = JSON.parse(setting.value); } catch { /* eslint-disable-next-line no-empty */ }
-      const v = volunteers.find((x: any) => x.id === id);
-      if (v) {
-        v.status = newStatus;
-        await supabase.from('system_settings').upsert({
-          key: 'queue_volunteers',
-          value: JSON.stringify(volunteers),
-          description: 'รายชื่อหมออาสา',
-          type: 'json'
-        });
-      }
+      await api.queue.addVolunteer(name.trim());
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+    },
+    onError: (err: any) => {
+      showErrorAlert('แจ้งเตือน', 'เพิ่มแพทย์อาสาไม่สำเร็จ: ' + err.message);
+    }
+  });
+
+  const updateVolunteerMutation = useMutation({
+    mutationFn: async ({ id, newStatus }: { id: string; newStatus: QueueStatusType | null }) => {
+      await api.queue.updateVolunteer(id, newStatus);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+    },
+    onError: (err: any) => {
+      showErrorAlert('แจ้งเตือน', 'อัปเดตสถานะแพทย์อาสาไม่สำเร็จ: ' + err.message);
     }
   });
 
   const removeVolunteerMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { data: setting } = await supabase.from('system_settings').select('value').eq('key', 'queue_volunteers').maybeSingle();
-      if (setting?.value) {
-        let volunteers: any[] = [];
-        try { volunteers = JSON.parse(setting.value); } catch { /* eslint-disable-next-line no-empty */ }
-        volunteers = volunteers.filter((x: any) => x.id !== id);
-        await supabase.from('system_settings').upsert({
-          key: 'queue_volunteers',
-          value: JSON.stringify(volunteers),
-          description: 'รายชื่อหมออาสา',
-          type: 'json'
-        });
-      }
-
-      // Cleanup: Delete from queue_status
-      await supabase.from('queue_status').delete().eq('discord_id', id);
+      await api.queue.removeVolunteer(id);
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['queue_users'] }); }
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+    },
+    onError: (err: any) => {
+      showErrorAlert('แจ้งเตือน', 'ลบแพทย์อาสาไม่สำเร็จ: ' + err.message);
+    }
   });
 
   return {

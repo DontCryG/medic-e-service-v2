@@ -1,6 +1,5 @@
 import { useState, useMemo, lazy, Suspense } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
 import { showConfirmDialog } from '@/utils/alert';
 import { escapeHtml } from '@/utils/sanitize';
@@ -91,18 +90,7 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
         toast.success('ลบข้อมูลสำเร็จ', { id: toastId });
         queryClient.invalidateQueries({ queryKey: ['users'] });
       } catch (error: any) {
-        // Fallback: If backend is unreachable, try direct supabase delete
-        const { error: sbErr } = await supabase
-          .from('users')
-          .delete()
-          .eq('discord_id', user.discord_id);
-
-        if (sbErr) {
-          toast.error('เกิดข้อผิดพลาด: ' + (error.message || sbErr.message), { id: toastId });
-        } else {
-          toast.success('ลบข้อมูลสำเร็จ', { id: toastId });
-          queryClient.invalidateQueries({ queryKey: ['users'] });
-        }
+        toast.error('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถลบข้อมูลได้'), { id: toastId });
       }
     }
   };

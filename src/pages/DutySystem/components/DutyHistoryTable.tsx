@@ -6,7 +6,7 @@ import SmartDatePicker from '../../../components/common/SmartDatePicker';
 import SmartSelect from '../../../components/common/SmartSelect';
 import { formatDateString, getDutyBadgeInfo } from '../utils/dutyUtils';
 import EditDutyModal from './EditDutyModal';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 
@@ -77,8 +77,7 @@ const DutyHistoryTable = React.memo(function DutyHistoryTable({
 
     if (result.isConfirmed) {
       try {
-        const { error } = await supabase.from('duty_logs').delete().eq('id', id);
-        if (error) throw error;
+        await api.duty.adminDelete(id);
         toast.success('ลบประวัติเวรสำเร็จ');
         queryClient.invalidateQueries({ queryKey: ['duty'] });
         queryClient.invalidateQueries({ queryKey: ['salary'] });

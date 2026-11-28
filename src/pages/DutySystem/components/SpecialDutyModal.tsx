@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/authStore';
+import { api } from '@/lib/api';
 import { showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import { X, Award } from 'lucide-react';
 import SmartSelect from '../../../components/common/SmartSelect';
@@ -23,7 +23,6 @@ interface SpecialDutyModalProps {
 }
 
 export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
-  const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [users, setUsers] = useState<any[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -71,35 +70,24 @@ export default function SpecialDutyModal({ onClose }: SpecialDutyModalProps) {
         dutyTypeValue = data.customReason?.trim() || 'เวรพิเศษ';
         typeName = `${dutyTypeValue} (+${Math.floor(totalMinutes / 60)} ชม. ${totalMinutes % 60} นาที)`;
       }
-      
+
       const clockInDate = new Date();
       const clockOutDate = new Date(clockInDate.getTime() + totalMinutes * 60000);
-      
-      const { error } = await supabase.from('duty_logs').insert([{
+
+      await api.duty.adminAdd({
         discord_id: data.selectedUserId,
         clock_in: clockInDate.toISOString(),
         clock_out: clockOutDate.toISOString(),
-        status: 'completed',
         total_break_minutes: 0,
-        total_duty_minutes: totalMinutes,
         duty_type: dutyTypeValue,
-        granted_by: user?.discord_id
-      }]);
-
-      if (error) throw error;
-
-      // Notify the target user
-      await supabase.from('notifications').insert({
-        discord_id: data.selectedUserId,
-        title: 'คุณได้รับมอบหมายเวรพิเศษ',
-        message: `ผู้บริหารได้มอบหมายเวร ${typeName} ให้คุณเรียบร้อยแล้ว`,
-        type: 'special_duty',
-        link: '/duty'
+        notify_title: 'คุณได้รับมอบหมายเวรพิเศษ',
+        notify_message: `ผู้บริหารได้มอบหมายเวร ${typeName} ให้คุณเรียบร้อยแล้ว`,
       });
 
       await showSuccessAlert('สำเร็จ', `มอบหมายเวร ${typeName} เรียบร้อยแล้ว`);
       queryClient.invalidateQueries({ queryKey: ['duty'] });
       queryClient.invalidateQueries({ queryKey: ['salary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       onClose();
     } catch (error: any) {
       console.error(error);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X, ShieldAlert, UserCog } from 'lucide-react';
 import { getInitial } from '../utils/personnelUtils';
 import SmartSelect from '../../../components/common/SmartSelect';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
@@ -43,13 +43,12 @@ export default function EditPersonnelModal({
   const onSubmit = async (data: EditFormValues) => {
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('users')
-        .update({ role: data.role, position_id: data.position_id || null })
-        .eq('discord_id', user.discord_id);
+      await api.admin.updateUser({
+        target_discord_id: user.discord_id,
+        role: data.role,
+        position_id: data.position_id || null,
+      });
 
-      if (error) throw error;
-      
       toast.success('บันทึกข้อมูลบุคลากรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['users'] });
       onSuccess();

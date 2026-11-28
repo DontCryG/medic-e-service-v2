@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 
 // Import our new hooks
 import { useCurrentSession, useLiveUsers, useDutyHistory } from './DutySystem/hooks/useDutyQueries';
-import { useClockIn, useToggleBreak, useClockOut, useAdminToggleBreak, useAdminClockOut, useAutoClockOut, cleanupAllExpiredBreaks } from './DutySystem/hooks/useDutyMutations';
+import { useClockIn, useToggleBreak, useClockOut, useAdminToggleBreak, useAdminClockOut, useAutoClockOut } from './DutySystem/hooks/useDutyMutations';
 import { useDutyRealtime } from './DutySystem/hooks/useDutyRealtime';
 import { enterpriseSwal, showConfirmDialog } from '@/utils/alert';
 
@@ -88,11 +88,6 @@ export default function DutySystem({ profile }: DutySystemProps) {
   const adminClockOutMutation = useAdminClockOut();
 
   const processingRef = useRef(false);
-
-  // Background watchdog: sweep expired breaks on mount
-  useEffect(() => {
-    cleanupAllExpiredBreaks();
-  }, []);
 
   // Check if current session's break already expired (> 15 mins)
   useEffect(() => {

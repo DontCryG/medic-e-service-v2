@@ -12,6 +12,8 @@ pub struct ApiResponse<T: Serialize> {
     pub data: Option<T>,
 }
 
+pub type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
+
 pub fn ok(message: &str) -> Json<ApiResponse<()>> {
     Json(ApiResponse { success: true, message: message.to_string(), data: None })
 }
@@ -24,6 +26,7 @@ pub fn ok_with<T: Serialize>(message: &str, data: T) -> Json<ApiResponse<T>> {
 pub enum AppError {
     Unauthorized,
     Forbidden,
+    NotFound(String),
     BadRequest(String),
     Conflict(String),
     /// Supabase failed. Details are logged, never sent to the browser.
@@ -35,6 +38,7 @@ impl IntoResponse for AppError {
         let (status, message) = match self {
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "กรุณาเข้าสู่ระบบใหม่".to_string()),
             AppError::Forbidden => (StatusCode::FORBIDDEN, "คุณไม่มีสิทธิ์ใช้งานส่วนนี้".to_string()),
+            AppError::NotFound(m) => (StatusCode::NOT_FOUND, m),
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AppError::Conflict(m) => (StatusCode::CONFLICT, m),
             AppError::Upstream(detail) => {

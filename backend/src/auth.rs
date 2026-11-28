@@ -26,8 +26,25 @@ pub const ADMIN_ROLES: &[&str] = &[
     "management",
 ];
 
+pub const VALID_ROLES: &[&str] = &[
+    "user",
+    "medic",
+    "admin",
+    "superadmin",
+    "director",
+    "deputy_director",
+    "co-director",
+    "management",
+    "resigned",
+];
+
 pub fn normalize_role(role: &str) -> String {
     role.trim().to_ascii_lowercase()
+}
+
+pub fn is_valid_role(role: &str) -> bool {
+    let r = normalize_role(role);
+    VALID_ROLES.contains(&r.as_str())
 }
 
 pub fn is_admin_role(role: &str) -> bool {
@@ -38,6 +55,52 @@ pub fn is_admin_role(role: &str) -> bool {
 pub fn is_active_staff_role(role: &str) -> bool {
     let r = normalize_role(role);
     r == "medic" || ADMIN_ROLES.contains(&r.as_str())
+}
+
+pub fn is_safe_http_url(url: &str) -> bool {
+    let u = url.trim();
+    if u.is_empty() || u.len() > 2048 || u.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let lower = u.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// Verified Discord OAuth user (may not yet have a row in `users` — used for initial registration).
+pub struct VerifiedDiscord {
+    pub discord_id: String,
+}
+
+async fn verify_bearer_discord_id(parts: &Parts, state: &Arc<AppState>) -> Result<String, AppError> {
+    let token = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .ok_or(AppError::Unauthorized)?;
+
+    // Supabase Auth checks the token signature and expiry for us.
+    let res = state
+        .http
+        .get(format!("{}/auth/v1/user", state.supabase_url))
+        .header("apikey", &state.anon_key)
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        return Err(AppError::Unauthorized);
+    }
+    let user: Value = res.json().await?;
+    discord_id_of(&user).ok_or(AppError::Unauthorized)
+}
+
+impl FromRequestParts<Arc<AppState>> for VerifiedDiscord {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Arc<AppState>) -> Result<Self, Self::Rejection> {
+        let discord_id = verify_bearer_discord_id(parts, state).await?;
+        Ok(Self { discord_id })
+    }
 }
 
 impl AuthUser {
@@ -56,26 +119,7 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Arc<AppState>) -> Result<Self, Self::Rejection> {
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(AppError::Unauthorized)?;
-
-        // Supabase Auth checks the token signature and expiry for us.
-        let res = state
-            .http
-            .get(format!("{}/auth/v1/user", state.supabase_url))
-            .header("apikey", &state.anon_key)
-            .bearer_auth(token)
-            .send()
-            .await?;
-        if !res.status().is_success() {
-            return Err(AppError::Unauthorized);
-        }
-        let user: Value = res.json().await?;
-        let discord_id = discord_id_of(&user).ok_or(AppError::Unauthorized)?;
+        let discord_id = verify_bearer_discord_id(parts, state).await?;
 
         let rows: Vec<RoleRow> = state
             .db

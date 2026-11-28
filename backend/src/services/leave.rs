@@ -94,21 +94,43 @@ pub async fn submit_leave(
 
     st.db.insert("leave_requests", &body).await?;
 
-    // 2. Notify Admins in notifications table
+    // 2. Notify active admins individually in notifications table
     let leave_label = match leave_type {
         "vacation" => "พักร้อน",
         "resign" => "ลาออก",
         _ => "ลากิจ",
     };
-    let notif_body = json!({
-        "discord_id": "ALL_ADMINS",
-        "title": "ใบลาใหม่ (รออนุมัติ)",
-        "message": format!("คุณ {user_name} ยื่นใบลา{leave_label} เหตุผล: {reason}"),
-        "type": "leave_request",
-        "link": "/leave",
-        "created_at": ts(now)
-    });
-    let _ = st.db.insert("notifications", &notif_body).await;
+    #[derive(Deserialize)]
+    struct AdminRow {
+        discord_id: String,
+    }
+    let admin_roles_filter = format!("in.({})", crate::auth::ADMIN_ROLES.join(","));
+    if let Ok(admins) = st
+        .db
+        .select::<AdminRow>(
+            "users",
+            &[("select", "discord_id".into()), ("role", admin_roles_filter)],
+        )
+        .await
+    {
+        let notif_rows: Vec<serde_json::Value> = admins
+            .into_iter()
+            .filter(|a| a.discord_id != discord_id)
+            .map(|a| {
+                json!({
+                    "discord_id": a.discord_id,
+                    "title": "ใบลาใหม่ (รออนุมัติ)",
+                    "message": format!("คุณ {user_name} ยื่นใบลา{leave_label} เหตุผล: {reason}"),
+                    "type": "leave_request",
+                    "link": "/leave",
+                    "created_at": ts(now)
+                })
+            })
+            .collect();
+        if !notif_rows.is_empty() {
+            let _ = st.db.insert("notifications", &serde_json::Value::Array(notif_rows)).await;
+        }
+    }
 
     // 3. Discord Webhook Notification
     notify_leave_event(

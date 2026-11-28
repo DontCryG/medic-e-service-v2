@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useQueryClient, QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { dutyKeys } from '@/pages/DutySystem/hooks/useDutyQueries';
-import { cleanupAllExpiredBreaks } from '@/pages/DutySystem/hooks/useDutyMutations';
 import { useAuthStore } from '@/store/authStore';
 import { create } from 'zustand';
 
@@ -188,16 +187,6 @@ export function useAppRealtime() {
   useEffect(() => {
     initGlobalRealtimeChannels(queryClient);
 
-    // Watchdog for expired breaks every 15s
-    const breakSweepInterval = setInterval(() => {
-      cleanupAllExpiredBreaks().then((count) => {
-        if (count > 0 && activeQueryClient) {
-          activeQueryClient.invalidateQueries({ queryKey: dutyKeys.all });
-          activeQueryClient.invalidateQueries({ queryKey: ['queue_users'] });
-        }
-      });
-    }, 15000);
-
     // Reconnection watchdog on window focus or network recovery
     const handleRecheck = () => {
       initGlobalRealtimeChannels(queryClient);
@@ -210,7 +199,6 @@ export function useAppRealtime() {
     window.addEventListener('focus', handleRecheck);
 
     return () => {
-      clearInterval(breakSweepInterval);
       window.removeEventListener('online', handleRecheck);
       window.removeEventListener('focus', handleRecheck);
     };

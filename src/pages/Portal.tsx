@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { api } from '@/lib/api';
 import { useNavigate } from 'react-router-dom';
 import { enterpriseSwal, showErrorAlert } from '@/utils/alert';
 import { useAuthStore } from '../store/authStore';
@@ -95,10 +96,10 @@ export default function Portal() {
       let finalAvatar = userData.avatar_url;
       if (!finalAvatar && avatar) {
         finalAvatar = avatar;
-        await supabase.from('users').update({ avatar_url: avatar }).eq('discord_id', providerId);
+        await api.profile.syncAvatar(avatar).catch(() => {});
       } else if (avatar && userData.avatar_url && userData.avatar_url.includes('cdn.discordapp.com') && userData.avatar_url !== avatar) {
         finalAvatar = avatar;
-        await supabase.from('users').update({ avatar_url: avatar }).eq('discord_id', providerId);
+        await api.profile.syncAvatar(avatar).catch(() => {});
       }
 
       login({
@@ -144,14 +145,11 @@ export default function Portal() {
     }
     setIsSubmitting(true);
     try {
-      const { error } = await supabase.from('users').insert([{
-        discord_id: discordId,
-        ic_name: icName,
-        ic_phone: icPhone,
-        avatar_url: avatarUrl,
-        role: 'user'
-      }]);
-      if (error) throw error;
+      await api.profile.register({
+        ic_name: icName.trim(),
+        ic_phone: icPhone.trim(),
+        avatar_url: avatarUrl || null,
+      });
       await supabase.auth.signOut();
       enterpriseSwal.fire({
         title: 'ลงทะเบียนสำเร็จ!',

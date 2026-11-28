@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { X, CalendarPlus, Clock } from 'lucide-react';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
-import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/authStore';
+import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
@@ -33,7 +32,6 @@ export default function AddDutyModal({
   onSuccess: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuthStore();
   const [isSaving, setIsSaving] = useState(false);
 
   const { control, handleSubmit, watch, formState: { errors } } = useForm<DutyFormValues>({
@@ -70,21 +68,14 @@ export default function AddDutyModal({
     
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('duty_logs')
-        .insert({
-          discord_id: user.discord_id,
-          status: 'completed',
-          total_break_minutes: 0,
-          total_duty_minutes: duration.hours * 60 + duration.minutes,
-          clock_in: data.clock_in.toISOString(),
-          clock_out: data.clock_out.toISOString(),
-          duty_type: data.duty_type || 'manual_add',
-          granted_by: currentUser?.discord_id || null
-        });
+      await api.duty.adminAdd({
+        discord_id: user.discord_id,
+        clock_in: data.clock_in.toISOString(),
+        clock_out: data.clock_out.toISOString(),
+        total_break_minutes: 0,
+        duty_type: data.duty_type || 'manual_add',
+      });
 
-      if (error) throw error;
-      
       toast.success('เพิ่มเวรย้อนหลังสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['duty'] });
       queryClient.invalidateQueries({ queryKey: ['salary'] });

@@ -1,157 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/lib/supabase';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { showErrorAlert, enterpriseSwal } from '@/utils/alert';
 import toast from 'react-hot-toast';
 import { dutyKeys } from './useDutyQueries';
 import { salaryKeys } from '../../SalarySystem/hooks/useSalaryQueries';
-import { saveManagerHistory } from '../../QueueSystem/hooks/useQueueMutations';
-
-/**
- * Clears queue status and queue manager role for a doctor.
- */
-export async function cleanupUserQueueAndStory(discordId: string) {
-  try {
-    const { data: queueData } = await supabase
-      .from('queue_status')
-      .select('*')
-      .eq('discord_id', discordId)
-      .maybeSingle();
-
-    if (queueData) {
-      // 1. If doctor was queue manager and has start time, persist their manager logs
-      if (queueData.status === 'manager' && queueData.manager_start_time) {
-        try {
-          await saveManagerHistory(discordId, queueData.manager_start_time);
-        } catch (mErr) {
-          console.error('Failed to save manager history during cleanup:', mErr);
-        }
-      }
-
-      // 2. Completely delete or reset queue_status
-      const { error: delErr } = await supabase
-        .from('queue_status')
-        .delete()
-        .eq('discord_id', discordId);
-
-      if (delErr) {
-        await supabase
-          .from('queue_status')
-          .update({
-            status: null,
-            manager_start_time: null,
-            updated_at: new Date().toISOString()
-          })
-          .eq('discord_id', discordId);
-      }
-    }
-
-    // 3. Clear volunteer doctor status if present
-    const { data: setting } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'queue_volunteers')
-      .maybeSingle();
-
-    if (setting?.value) {
-      let volunteers: any[] = [];
-      try { volunteers = JSON.parse(setting.value); } catch { /* ignore */ }
-      let changed = false;
-      volunteers.forEach((v: any) => {
-        if (v.id === discordId && v.status) {
-          v.status = null;
-          changed = true;
-        }
-      });
-      if (changed) {
-        await supabase.from('system_settings').upsert({
-          key: 'queue_volunteers',
-          value: JSON.stringify(volunteers),
-          description: 'ข้อมูลหมออาสา',
-          type: 'json'
-        });
-      }
-    }
-  } catch (err) {
-    console.error('Error in cleanupUserQueueAndStory:', err);
-  }
-}
-
-/**
- * Executes auto clock-out for a single session whose break exceeded 15 minutes.
- */
-export async function autoClockOutSession(session: any): Promise<boolean> {
-  if (!session || !session.id || !session.last_break_start) return false;
-
-  const breakStartTime = new Date(session.last_break_start).getTime();
-  const maxBreakMs = 15 * 60 * 1000; // 15 minutes
-  const clockOutTime = new Date(breakStartTime + maxBreakMs);
-  const prevBreakMinutes = Number(session.total_break_minutes) || 0;
-  const finalBreakMinutes = Number((prevBreakMinutes + 15).toFixed(4));
-
-  const clockInTime = new Date(session.clock_in).getTime();
-  const totalDutyMinutes = Math.floor(Math.max(0, (clockOutTime.getTime() - clockInTime) / 60000 - finalBreakMinutes));
-
-  let handled = false;
-
-  if (totalDutyMinutes <= 0) {
-    const { data } = await supabase
-      .from('duty_logs')
-      .delete()
-      .eq('id', session.id)
-      .eq('status', 'on_break')
-      .select();
-
-    if (data && data.length > 0) handled = true;
-  } else {
-    const { data } = await supabase
-      .from('duty_logs')
-      .update({
-        status: 'completed',
-        clock_out: clockOutTime.toISOString(),
-        total_break_minutes: finalBreakMinutes,
-        total_duty_minutes: totalDutyMinutes
-      })
-      .eq('id', session.id)
-      .eq('status', 'on_break')
-      .select();
-
-    if (data && data.length > 0) handled = true;
-  }
-
-  if (handled) {
-    await cleanupUserQueueAndStory(session.discord_id);
-    return true;
-  }
-
-  return false;
-}
-
-/**
- * Sweeps and auto clocks out all expired breaks (> 15 mins) across the entire roster.
- */
-export async function cleanupAllExpiredBreaks(): Promise<number> {
-  try {
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    const { data: expiredSessions, error } = await supabase
-      .from('duty_logs')
-      .select('id, discord_id, clock_in, last_break_start, total_break_minutes')
-      .eq('status', 'on_break')
-      .lt('last_break_start', fifteenMinutesAgo);
-
-    if (error || !expiredSessions || expiredSessions.length === 0) return 0;
-
-    let count = 0;
-    for (const session of expiredSessions) {
-      const ok = await autoClockOutSession(session);
-      if (ok) count++;
-    }
-    return count;
-  } catch (err) {
-    console.error('Error in cleanupAllExpiredBreaks:', err);
-    return 0;
-  }
-}
 
 export function useClockIn() {
   const queryClient = useQueryClient();
@@ -192,19 +44,32 @@ export function useToggleBreak() {
   });
 }
 
+/**
+ * Triggers server-side expired-break closure via Rust API.
+ * Background `break_watchdog` also sweeps expired breaks on the server.
+ */
 export function useAutoClockOut() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (session: any) => {
-      const ok = await autoClockOutSession(session);
-      return { success: ok };
+      if (!session?.discord_id) return { success: false };
+      try {
+        const res = await api.duty.toggleBreak(session.discord_id);
+        return { success: res.data?.status === 'completed' };
+      } catch (err) {
+        // Server watchdog may have already closed the expired break.
+        if (err instanceof ApiError && (err.statusCode === 400 || err.statusCode === 409)) {
+          return { success: true };
+        }
+        throw err;
+      }
     },
     onSuccess: (data) => {
       if (data?.success) {
         enterpriseSwal.fire({
           title: 'ระบบออกเวรอัตโนมัติ',
-          text: 'คุณพักเบรกเกินกำหนด 15 นาที ระบบได้ทำการออกเวรให้อัตโนมัติ และเคลียร์สถานะคิว/สตอรี่ที่ค้างอยู่เรียบร้อยแล้ว',
+          text: 'คุณพักเบรกเกินกำหนด 15 นาที ระบบได้ทำการออกเวรให้อัตโนมัติ และเคลียร์สถานะคิวที่ค้างอยู่เรียบร้อยแล้ว',
           icon: 'warning',
           confirmButtonColor: '#7e22ce',
           confirmButtonText: 'รับทราบ'

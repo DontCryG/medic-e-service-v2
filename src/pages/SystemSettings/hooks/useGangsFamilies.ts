@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 
 export interface Gang {
   id: string;
@@ -29,11 +30,7 @@ export const useGangs = () => {
 export const useAddGang = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) => {
-      const { data, error } = await supabase.from('gangs').insert([{ name }]).select().single();
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: async (name: string) => api.admin.groups.add('gang', name),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['gangs'] }),
   });
 };
@@ -41,11 +38,7 @@ export const useAddGang = () => {
 export const useUpdateGang = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      const { data, error } = await supabase.from('gangs').update({ name }).eq('id', id).select().single();
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: async ({ id, name }: { id: string; name: string }) => api.admin.groups.update('gang', id, name),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['gangs'] }),
   });
 };
@@ -54,8 +47,7 @@ export const useDeleteGang = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('gangs').delete().eq('id', id);
-      if (error) throw error;
+      await api.admin.groups.delete('gang', id);
       return true;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['gangs'] }),
@@ -78,11 +70,7 @@ export const useFamilies = () => {
 export const useAddFamily = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) => {
-      const { data, error } = await supabase.from('families').insert([{ name }]).select().single();
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: async (name: string) => api.admin.groups.add('family', name),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['families'] }),
   });
 };
@@ -90,11 +78,7 @@ export const useAddFamily = () => {
 export const useUpdateFamily = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      const { data, error } = await supabase.from('families').update({ name }).eq('id', id).select().single();
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: async ({ id, name }: { id: string; name: string }) => api.admin.groups.update('family', id, name),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['families'] }),
   });
 };
@@ -103,8 +87,7 @@ export const useDeleteFamily = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('families').delete().eq('id', id);
-      if (error) throw error;
+      await api.admin.groups.delete('family', id);
       return true;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['families'] }),

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 
 export interface SystemSetting {
   key: string;
@@ -29,19 +30,12 @@ export const useSaveSystemSetting = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (setting: SystemSetting) => {
-      const { data, error } = await supabase
-        .from('system_settings')
-        .upsert({
-          key: setting.key,
-          value: setting.value,
-          description: setting.description,
-          type: setting.type,
-          updated_at: new Date().toISOString()
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+      return api.admin.settings.save({
+        key: setting.key,
+        value: setting.value,
+        description: setting.description,
+        type: setting.type,
+      });
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['system_settings'] }),
   });
@@ -51,8 +45,7 @@ export const useDeleteSystemSetting = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (key: string) => {
-      const { error } = await supabase.from('system_settings').delete().eq('key', key);
-      if (error) throw error;
+      await api.admin.settings.delete(key);
       return true;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['system_settings'] }),

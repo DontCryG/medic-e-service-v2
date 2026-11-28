@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X, Save, Pencil } from 'lucide-react';
 import SmartDateTimePicker from '../../../components/common/SmartDateTimePicker';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { showErrorAlert } from '@/utils/alert';
 import toast from 'react-hot-toast';
@@ -50,18 +50,13 @@ export default function EditDutyModal({ log, onClose, onSuccess }: EditDutyModal
 
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from('duty_logs')
-        .update({
-          clock_in: clockIn.toISOString(),
-          clock_out: clockOut.toISOString(),
-          total_break_minutes: breakMins,
-          total_duty_minutes: totalDutyMinutes,
-          duty_type: dutyType.trim() ? dutyType.trim() : null
-        })
-        .eq('id', log.id);
-
-      if (error) throw error;
+      await api.duty.adminUpdate({
+        id: log.id,
+        clock_in: clockIn.toISOString(),
+        clock_out: clockOut.toISOString(),
+        total_break_minutes: breakMins,
+        duty_type: dutyType.trim() ? dutyType.trim() : null,
+      });
 
       toast.success('แก้ไขประวัติเวรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['duty'] });

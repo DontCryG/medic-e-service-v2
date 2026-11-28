@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { playNotificationSound } from '@/utils/sound';
@@ -55,23 +56,22 @@ export function useNotifications() {
     }
   }, [notifications, latestNotifId]);
 
-  // Realtime notification invalidation is handled globally by useAppRealtime
-
   const { mutate: markAsRead } = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+      await api.notifications.markRead(id);
     },
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey: ['notifications', user?.discord_id] });
       const previous = queryClient.getQueryData<AppNotification[]>(['notifications', user?.discord_id]);
       if (previous) {
-        queryClient.setQueryData<AppNotification[]>(['notifications', user?.discord_id], 
+        queryClient.setQueryData<AppNotification[]>(
+          ['notifications', user?.discord_id],
           previous.map(n => n.id === id ? { ...n, is_read: true } : n)
         );
       }
       return { previous };
     },
-    onError: (err, newTodo, context) => {
+    onError: (_err, _vars, context) => {
       if (context?.previous) {
         queryClient.setQueryData(['notifications', user?.discord_id], context.previous);
       }
@@ -83,19 +83,23 @@ export function useNotifications() {
 
   const { mutate: markAllAsRead } = useMutation({
     mutationFn: async () => {
-      await supabase.from('notifications').update({ is_read: true })
-        .in('discord_id', isAdmin ? [user!.discord_id, 'ALL_ADMINS'] : [user!.discord_id])
-        .eq('is_read', false);
+      await api.notifications.markAllRead();
     },
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: ['notifications', user?.discord_id] });
       const previous = queryClient.getQueryData<AppNotification[]>(['notifications', user?.discord_id]);
       if (previous) {
-        queryClient.setQueryData<AppNotification[]>(['notifications', user?.discord_id], 
+        queryClient.setQueryData<AppNotification[]>(
+          ['notifications', user?.discord_id],
           previous.map(n => ({ ...n, is_read: true }))
         );
       }
       return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['notifications', user?.discord_id], context.previous);
+      }
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', user?.discord_id] });
@@ -104,27 +108,32 @@ export function useNotifications() {
 
   const { mutate: deleteNotification } = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from('notifications').delete().eq('id', id);
+      await api.notifications.delete(id);
     },
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey: ['notifications', user?.discord_id] });
       const previous = queryClient.getQueryData<AppNotification[]>(['notifications', user?.discord_id]);
       if (previous) {
-        queryClient.setQueryData<AppNotification[]>(['notifications', user?.discord_id], 
+        queryClient.setQueryData<AppNotification[]>(
+          ['notifications', user?.discord_id],
           previous.filter(n => n.id !== id)
         );
       }
       return { previous };
     },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['notifications', user?.discord_id], context.previous);
+      }
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', user?.discord_id] });
     }
   });
-  
+
   const { mutate: deleteAllNotifications } = useMutation({
     mutationFn: async () => {
-      await supabase.from('notifications').delete()
-        .in('discord_id', isAdmin ? [user!.discord_id, 'ALL_ADMINS'] : [user!.discord_id]);
+      await api.notifications.deleteAll();
     },
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: ['notifications', user?.discord_id] });
@@ -134,16 +143,21 @@ export function useNotifications() {
       }
       return { previous };
     },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['notifications', user?.discord_id], context.previous);
+      }
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', user?.discord_id] });
     }
   });
 
-  return { 
-    notifications, 
-    unreadCount, 
-    markAsRead, 
-    markAllAsRead, 
+  return {
+    notifications,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
     deleteNotification,
     deleteAllNotifications
   };

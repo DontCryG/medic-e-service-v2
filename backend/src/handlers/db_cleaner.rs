@@ -2,13 +2,13 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::auth::AuthUser;
-use crate::error::{ok_with, ApiResponse, AppError};
+use crate::error::{ok_with, ApiResult, AppError};
+use crate::services::audit;
 use crate::services::db_cleaner::{self, CleanupReport, DbCleanupConfig};
 use crate::state::AppState;
-
-type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +56,19 @@ pub async fn update_cleanup_config(
         return Err(AppError::Forbidden);
     }
 
+    cfg.validate()?;
     db_cleaner::save_config(&st.db, &cfg).await?;
+
+    audit::log_action(
+        &st.db,
+        &user.discord_id,
+        Some(&user.ic_name),
+        "DB_CLEANUP_CONFIG_UPDATE",
+        "database",
+        None,
+        Some(&serde_json::to_value(&cfg).unwrap_or(Value::Null)),
+    )
+    .await;
 
     Ok(ok_with(
         "บันทึกการตั้งค่านโยบายทำความสะอาดฐานข้อมูลสำเร็จ",
@@ -77,7 +89,14 @@ pub async fn trigger_clean_now(
     let cfg = db_cleaner::load_config(&st.db).await;
     let force_queue = payload.and_then(|p| p.reset_queue).unwrap_or(false);
 
-    let report = db_cleaner::execute_cleanup(&st, &cfg, true, force_queue).await?;
+    let report = db_cleaner::execute_cleanup(
+        &st,
+        &cfg,
+        true,
+        force_queue,
+        Some((&user.discord_id, &user.ic_name)),
+    )
+    .await?;
 
     Ok(ok_with(
         "ทำความสะอาดและจัดระเบียบฐานข้อมูลเรียบร้อยแล้ว",

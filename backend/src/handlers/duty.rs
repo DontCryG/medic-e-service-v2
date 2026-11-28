@@ -1,20 +1,21 @@
 use std::sync::Arc;
 use axum::extract::State;
 use axum::Json;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tracing::info;
 use crate::auth::AuthUser;
 use crate::db::eq;
 use crate::duty_logic::{minutes, round4, ts};
-use crate::error::{ok, ok_with, ApiResponse, AppError};
+use crate::error::{ok, ok_with, ApiResult, AppError};
+use crate::services::audit;
 use crate::services::discord;
 use crate::services::duty::{self, active_session};
 use crate::services::manager::{self, QueueRow};
 use crate::state::AppState;
 
-type ApiResult<T> = Result<Json<ApiResponse<T>>, AppError>;
+const MAX_MANUAL_DUTY_MINUTES: i64 = 7 * 24 * 60;
 
 #[derive(Deserialize, Default)]
 pub struct DutyActionReq {
@@ -22,12 +23,16 @@ pub struct DutyActionReq {
 }
 
 fn resolve_target<'a>(user: &'a AuthUser, payload: Option<&'a DutyActionReq>) -> Result<&'a str, AppError> {
-    match payload.and_then(|p| p.target_discord_id.as_deref()) {
-        Some(target) if target != user.discord_id => {
+    let target = payload
+        .and_then(|p| p.target_discord_id.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match target {
+        Some(t) if t != user.discord_id => {
             if !user.is_admin() {
                 return Err(AppError::Forbidden);
             }
-            Ok(target)
+            Ok(t)
         }
         _ => Ok(&user.discord_id),
     }
@@ -90,7 +95,6 @@ pub async fn toggle_break(
     // Coming back from break. The 15-minute limit is enforced here, not in the browser.
     if let Some(deadline) = s.break_deadline().filter(|d| *d <= now) {
         duty::close_session(&st.db, &s, deadline, "eq.on_break").await?.ok_or_else(changed_elsewhere)?;
-        let _ = manager::clear_queue_for(&st.db, target_id).await;
         info!("🚨 [Auto Clock-Out] Doctor {target_id} exceeded 15m break limit");
         discord::notify_auto_clock_out(Arc::clone(&st), target_id.to_string());
         return Ok(ok_with(
@@ -142,10 +146,230 @@ pub async fn clock_out(
         .await?
         .ok_or_else(changed_elsewhere)?;
 
-    let _ = manager::clear_queue_for(&st.db, target_id).await;
     info!("🚪 [Clock-Out] Doctor {target_id} clocked out: {} mins (deleted: {})", closed.duty_minutes, closed.deleted);
     discord::notify_clock_out(Arc::clone(&st), target_id.to_string(), closed.duty_minutes, closed.deleted);
 
     let message = if closed.deleted { "ยกเลิกการเข้าเวรเนื่องจากเวลาไม่ถึง 1 นาที" } else { "ออกเวรสำเร็จ" };
     Ok(ok_with(message, json!({ "deleted": closed.deleted, "total_duty_minutes": closed.duty_minutes })))
+}
+
+#[derive(Deserialize)]
+pub struct AdminAddDutyReq {
+    pub discord_id: String,
+    pub clock_in: String,
+    pub clock_out: String,
+    pub total_break_minutes: Option<f64>,
+    pub duty_type: Option<String>,
+    pub notify_title: Option<String>,
+    pub notify_message: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AdminUpdateDutyReq {
+    pub id: String,
+    pub clock_in: String,
+    pub clock_out: String,
+    pub total_break_minutes: Option<f64>,
+    pub duty_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AdminDeleteDutyReq {
+    pub id: String,
+}
+
+fn parse_and_validate_duty_window(
+    clock_in_raw: &str,
+    clock_out_raw: &str,
+    break_mins: f64,
+) -> Result<(DateTime<Utc>, DateTime<Utc>, f64, i64), AppError> {
+    let clock_in = DateTime::parse_from_rfc3339(clock_in_raw.trim())
+        .map_err(|_| AppError::BadRequest("รูปแบบเวลาเข้าเวรไม่ถูกต้อง".into()))?
+        .with_timezone(&Utc);
+    let clock_out = DateTime::parse_from_rfc3339(clock_out_raw.trim())
+        .map_err(|_| AppError::BadRequest("รูปแบบเวลาออกเวรไม่ถูกต้อง".into()))?
+        .with_timezone(&Utc);
+    if clock_out <= clock_in {
+        return Err(AppError::BadRequest("เวลาออกเวรต้องอยู่หลังเวลาเข้าเวรเสมอ".into()));
+    }
+    if !break_mins.is_finite() || break_mins < 0.0 {
+        return Err(AppError::BadRequest("เวลาพักเบรกต้องไม่ติดลบ".into()));
+    }
+    let total_break = round4(break_mins);
+    let total_duty = ((clock_out - clock_in).num_seconds() as f64 / 60.0 - total_break).floor() as i64;
+    if total_duty <= 0 {
+        return Err(AppError::BadRequest("เวลาเข้าเวรสุทธิต้องมากกว่า 0 นาที".into()));
+    }
+    if total_duty > MAX_MANUAL_DUTY_MINUTES {
+        return Err(AppError::BadRequest("ระยะเวลาเวรเกินขอบเขตที่กำหนด".into()));
+    }
+    Ok((clock_in, clock_out, total_break, total_duty))
+}
+
+pub async fn admin_add_duty(
+    State(st): State<Arc<AppState>>,
+    user: AuthUser,
+    Json(req): Json<AdminAddDutyReq>,
+) -> ApiResult<()> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden);
+    }
+    let target_id = req.discord_id.trim();
+    if target_id.is_empty() {
+        return Err(AppError::BadRequest("กรุณาระบุแพทย์ผู้รับเวร".into()));
+    }
+    let (clock_in, clock_out, total_break, total_duty) = parse_and_validate_duty_window(
+        &req.clock_in,
+        &req.clock_out,
+        req.total_break_minutes.unwrap_or(0.0),
+    )?;
+    let duty_type = req
+        .duty_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("manual_add");
+    if duty_type.chars().count() > 100 {
+        return Err(AppError::BadRequest("ประเภทเวรต้องไม่เกิน 100 ตัวอักษร".into()));
+    }
+
+    st.db
+        .insert(
+            "duty_logs",
+            &json!({
+                "discord_id": target_id,
+                "status": "completed",
+                "clock_in": ts(clock_in),
+                "clock_out": ts(clock_out),
+                "total_break_minutes": total_break,
+                "total_duty_minutes": total_duty,
+                "duty_type": duty_type,
+                "granted_by": user.discord_id
+            }),
+        )
+        .await?;
+
+    if let (Some(title), Some(message)) = (
+        req.notify_title.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        req.notify_message.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        let _ = st
+            .db
+            .insert(
+                "notifications",
+                &json!({
+                    "discord_id": target_id,
+                    "title": title,
+                    "message": message,
+                    "type": "special_duty",
+                    "link": "/duty",
+                    "created_at": ts(Utc::now())
+                }),
+            )
+            .await;
+    }
+
+    audit::log_action(
+        &st.db,
+        &user.discord_id,
+        Some(&user.ic_name),
+        "DUTY_ADD",
+        "duty_log",
+        Some(target_id),
+        Some(&json!({ "duty_type": duty_type, "total_duty_minutes": total_duty })),
+    )
+    .await;
+
+    Ok(ok("บันทึกเวลาเวรสำเร็จ"))
+}
+
+pub async fn admin_update_duty(
+    State(st): State<Arc<AppState>>,
+    user: AuthUser,
+    Json(req): Json<AdminUpdateDutyReq>,
+) -> ApiResult<()> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden);
+    }
+    let id = req.id.trim();
+    if id.is_empty() {
+        return Err(AppError::BadRequest("กรุณาระบุรหัสรายการเวร".into()));
+    }
+    let (clock_in, clock_out, total_break, total_duty) = parse_and_validate_duty_window(
+        &req.clock_in,
+        &req.clock_out,
+        req.total_break_minutes.unwrap_or(0.0),
+    )?;
+    let duty_type = req
+        .duty_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if duty_type.as_deref().is_some_and(|s| s.chars().count() > 100) {
+        return Err(AppError::BadRequest("ประเภทเวรต้องไม่เกิน 100 ตัวอักษร".into()));
+    }
+
+    let updated = st
+        .db
+        .update(
+            "duty_logs",
+            &[("id", eq(id))],
+            &json!({
+                "clock_in": ts(clock_in),
+                "clock_out": ts(clock_out),
+                "total_break_minutes": total_break,
+                "total_duty_minutes": total_duty,
+                "duty_type": duty_type
+            }),
+        )
+        .await?;
+    if updated == 0 {
+        return Err(AppError::NotFound("ไม่พบประวัติเวรที่ระบุ".into()));
+    }
+
+    audit::log_action(
+        &st.db,
+        &user.discord_id,
+        Some(&user.ic_name),
+        "DUTY_UPDATE",
+        "duty_log",
+        Some(id),
+        Some(&json!({ "total_duty_minutes": total_duty, "duty_type": duty_type })),
+    )
+    .await;
+
+    Ok(ok("แก้ไขประวัติเวรสำเร็จ"))
+}
+
+pub async fn admin_delete_duty(
+    State(st): State<Arc<AppState>>,
+    user: AuthUser,
+    Json(req): Json<AdminDeleteDutyReq>,
+) -> ApiResult<()> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden);
+    }
+    let id = req.id.trim();
+    if id.is_empty() {
+        return Err(AppError::BadRequest("กรุณาระบุรหัสรายการเวร".into()));
+    }
+
+    let deleted = st.db.delete("duty_logs", &[("id", eq(id))]).await?;
+    if deleted == 0 {
+        return Err(AppError::NotFound("ไม่พบประวัติเวรที่ระบุ".into()));
+    }
+
+    audit::log_action(
+        &st.db,
+        &user.discord_id,
+        Some(&user.ic_name),
+        "DUTY_DELETE",
+        "duty_log",
+        Some(id),
+        None,
+    )
+    .await;
+
+    Ok(ok("ลบประวัติเวรสำเร็จ"))
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '@/store/authStore';
 import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -148,12 +149,7 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
         avatar_url: data.avatar_url?.trim() || null
       };
 
-      const { error } = await supabase
-        .from('users')
-        .update(payload)
-        .eq('discord_id', user.discord_id);
-
-      if (error) throw error;
+      await api.profile.update(payload);
 
       // Update Zustand local store immediately
       updateUser({
