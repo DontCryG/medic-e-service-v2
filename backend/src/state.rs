@@ -11,7 +11,6 @@ pub struct AppState {
     pub discord_webhook_url: Option<String>,
     pub discord_bot_token: Option<String>,
     pub discord_application_id: Option<String>,
-    #[allow(dead_code)]
     pub discord_public_key: Option<String>,
 }
 

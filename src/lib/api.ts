@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001').replace(/\/+$/, '');
 
 export interface ApiResponse<T = any> {
   success: boolean;

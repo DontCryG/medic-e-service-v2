@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { api } from '@/lib/api';
 import { showConfirmDialog } from '@/utils/alert';
+import { escapeHtml } from '@/utils/sanitize';
 import toast from 'react-hot-toast';
 import { Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
@@ -77,7 +78,7 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const handleDeleteUser = async (user: any) => {
     const result = await showConfirmDialog({
       title: 'ยืนยันการลบข้อมูล?',
-      html: `คุณต้องการลบข้อมูลของ <b>${user.ic_name}</b> ใช่หรือไม่?<br/><span class="text-rose-500 text-xs mt-1 block">(การกระทำนี้ไม่สามารถกู้คืนได้ ข้อมูลประวัติและบัญชีจะถูกลบออกจากระบบ)</span>`,
+      html: `คุณต้องการลบข้อมูลของ <b>${escapeHtml(user.ic_name || '')}</b> ใช่หรือไม่?<br/><span class="text-rose-500 text-xs mt-1 block">(การกระทำนี้ไม่สามารถกู้คืนได้ ข้อมูลประวัติและบัญชีจะถูกลบออกจากระบบ)</span>`,
       icon: 'warning',
       confirmButtonColor: '#ef4444',
       confirmButtonText: 'ลบข้อมูล'

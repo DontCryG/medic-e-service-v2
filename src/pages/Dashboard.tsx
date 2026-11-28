@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useLiveUsers, useCurrentSession } from './DutySystem/hooks/useDutyQueries';
 import { useAppConfig } from '@/hooks/useAppConfig';
+import { toSafeHttpUrl } from '@/utils/sanitize';
 import UserProfileModal from '@/components/common/UserProfileModal';
 
 interface ServiceCardProps {
@@ -325,7 +326,7 @@ export default function Dashboard() {
           <p className="text-xs text-slate-500 m-0 font-normal">อ่านแนวทางการปฏิบัติงานและระเบียบของหน่วยงานแพทย์ {config.org_name || 'WIP TOWN'}</p>
         </div>
         <a 
-          href={config.guide_url || 'https://sites.google.com/view/wiptown/medic'} 
+          href={toSafeHttpUrl(config.guide_url, 'https://sites.google.com/view/wiptown/medic')} 
           target="_blank" 
           rel="noopener noreferrer" 
           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-semibold text-xs no-underline transition-colors shrink-0"

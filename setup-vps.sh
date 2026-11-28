@@ -38,13 +38,14 @@ sudo ufw --force enable
 # 5. Setup environment if not present
 echo "[5/6] Checking configuration..."
 if [ ! -f "backend/.env" ]; then
-    echo "Creating backend/.env from template..."
-    cat <<EOT > backend/.env
-SUPABASE_URL=https://phxsdgkergzxhljhnteu.supabase.co
-SUPABASE_ANON_KEY=sb_publishable_V6ZWzZMSbrnN9ZCP_bEoYA_yaXC07B-
-PORT=3001
-CORS_ORIGIN=*
-EOT
+    echo "❌ Missing backend/.env!"
+    echo "Copy backend/.env.example to backend/.env and fill in SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, and CORS_ORIGIN before deploying."
+    exit 1
+fi
+if [ ! -f ".env" ]; then
+    echo "❌ Missing root .env!"
+    echo "Create .env with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY before deploying."
+    exit 1
 fi
 
 # 6. Build and launch with Docker Compose

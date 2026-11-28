@@ -16,9 +16,33 @@ pub struct AuthUser {
     pub ic_name: String,
 }
 
+/// Canonical admin roles — kept in sync with frontend `ADMIN_ROLES` and Postgres RLS.
+pub const ADMIN_ROLES: &[&str] = &[
+    "admin",
+    "superadmin",
+    "director",
+    "deputy_director",
+    "co-director",
+    "management",
+];
+
+pub fn normalize_role(role: &str) -> String {
+    role.trim().to_ascii_lowercase()
+}
+
+pub fn is_admin_role(role: &str) -> bool {
+    let r = normalize_role(role);
+    ADMIN_ROLES.contains(&r.as_str())
+}
+
+pub fn is_active_staff_role(role: &str) -> bool {
+    let r = normalize_role(role);
+    r == "medic" || ADMIN_ROLES.contains(&r.as_str())
+}
+
 impl AuthUser {
     pub fn is_admin(&self) -> bool {
-        self.role == "admin" || self.role == "superadmin"
+        is_admin_role(&self.role)
     }
 }
 
@@ -58,26 +82,86 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             .select("users", &[("select", "role,ic_name".into()), ("discord_id", eq(&discord_id))])
             .await?;
         let row = rows.into_iter().next();
-        let role = row.as_ref().and_then(|r| r.role.clone()).unwrap_or_default();
+        let role = normalize_role(row.as_ref().and_then(|r| r.role.as_deref()).unwrap_or(""));
         let ic_name = row.and_then(|r| r.ic_name).unwrap_or_else(|| discord_id.clone());
-        match role.as_str() {
-            "" | "user" | "resigned" => Err(AppError::Forbidden),
-            _ => Ok(Self { discord_id, role, ic_name }),
+        if !is_active_staff_role(&role) {
+            return Err(AppError::Forbidden);
         }
+        Ok(Self { discord_id, role, ic_name })
     }
 }
 
-/// Same lookup as Portal.tsx: provider_id first, then the Discord identity.
+/// Read Discord ID strictly from immutable OAuth `identities` (never user-mutable `user_metadata`).
 fn discord_id_of(user: &Value) -> Option<String> {
-    user["user_metadata"]["provider_id"]
+    let identity = user["identities"]
+        .as_array()?
+        .iter()
+        .find(|i| i["provider"].as_str() == Some("discord"))?;
+
+    identity["identity_data"]["provider_id"]
         .as_str()
-        .map(str::to_owned)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .or_else(|| {
-            user["identities"]
-                .as_array()?
-                .iter()
-                .find(|i| i["provider"] == "discord")?["id"]
+            identity["id"]
                 .as_str()
-                .map(str::to_owned)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
         })
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn discord_id_ignores_forged_user_metadata() {
+        let user = json!({
+            "user_metadata": { "provider_id": "999999999999999999" },
+            "identities": [
+                { "provider": "discord", "id": "111111111111111111" }
+            ]
+        });
+        assert_eq!(discord_id_of(&user).as_deref(), Some("111111111111111111"));
+    }
+
+    #[test]
+    fn discord_id_returns_none_when_only_user_metadata_present() {
+        let user = json!({
+            "user_metadata": { "provider_id": "999999999999999999" },
+            "identities": []
+        });
+        assert_eq!(discord_id_of(&user), None);
+    }
+
+    #[test]
+    fn discord_id_reads_identity_data_provider_id_when_id_missing() {
+        let user = json!({
+            "identities": [
+                { "provider": "discord", "identity_data": { "provider_id": "222222222222222222" } }
+            ]
+        });
+        assert_eq!(discord_id_of(&user).as_deref(), Some("222222222222222222"));
+    }
+
+    #[test]
+    fn role_allowlist_and_admin_checks_are_normalized() {
+        assert!(is_admin_role("admin"));
+        assert!(is_admin_role("SuperAdmin"));
+        assert!(is_admin_role("director"));
+        assert!(is_admin_role("deputy_director"));
+        assert!(is_admin_role("co-director"));
+        assert!(is_admin_role("management"));
+        assert!(!is_admin_role("medic"));
+        assert!(!is_admin_role("user"));
+
+        assert!(is_active_staff_role("medic"));
+        assert!(is_active_staff_role("  Director "));
+        assert!(!is_active_staff_role(""));
+        assert!(!is_active_staff_role("user"));
+        assert!(!is_active_staff_role("Resigned"));
+        assert!(!is_active_staff_role("banned"));
+    }
 }

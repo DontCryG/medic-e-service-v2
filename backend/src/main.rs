@@ -49,13 +49,11 @@ async fn main() {
     // Set CORS_ORIGIN to the real site URL in production.
     let origin = match config.cors_origin.trim() {
         "*" => AllowOrigin::any(),
-        o => match HeaderValue::from_str(o) {
-            Ok(hv) => AllowOrigin::exact(hv),
-            Err(e) => {
-                tracing::warn!("Invalid CORS_ORIGIN '{o}': {e}. Falling back to AllowOrigin::any()");
-                AllowOrigin::any()
-            }
-        },
+        o => {
+            let hv = HeaderValue::from_str(o)
+                .unwrap_or_else(|e| panic!("Invalid CORS_ORIGIN '{o}': {e}"));
+            AllowOrigin::exact(hv)
+        }
     };
     let cors = CorsLayer::new()
         .allow_origin(origin)

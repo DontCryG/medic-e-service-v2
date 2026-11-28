@@ -1,16 +1,16 @@
 use chrono::Utc;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tracing::{info, warn};
 
+use crate::auth::is_active_staff_role;
 use crate::db;
 use crate::state::AppState;
 
-#[allow(dead_code)]
 #[derive(Deserialize)]
 struct ActiveDutyRow {
     discord_id: String,
-    clock_in: String,
     duty_type: Option<String>,
 }
 
@@ -21,9 +21,49 @@ struct UserMetaRow {
 }
 
 #[derive(Deserialize)]
+struct StaffRoleRow {
+    role: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct QueueStatusRow {
     discord_id: String,
     status: Option<String>,
+}
+
+pub fn verify_discord_signature(
+    public_key_hex: &str,
+    timestamp: &str,
+    signature_hex: &str,
+    body: &[u8],
+) -> bool {
+    let Ok(key_bytes) = hex::decode(public_key_hex.trim()) else {
+        return false;
+    };
+    let Ok(key_arr): Result<[u8; 32], _> = key_bytes.try_into() else {
+        return false;
+    };
+    let Ok(verifying_key) = VerifyingKey::from_bytes(&key_arr) else {
+        return false;
+    };
+
+    let Ok(sig_bytes) = hex::decode(signature_hex.trim()) else {
+        return false;
+    };
+    let Ok(sig_arr): Result<[u8; 64], _> = sig_bytes.try_into() else {
+        return false;
+    };
+    let signature = Signature::from_bytes(&sig_arr);
+
+    let mut message = Vec::with_capacity(timestamp.len() + body.len());
+    message.extend_from_slice(timestamp.as_bytes());
+    message.extend_from_slice(body);
+
+    verifying_key.verify(&message, &signature).is_ok()
+}
+
+pub fn is_valid_snowflake(id: &str) -> bool {
+    (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Registers slash commands to Discord Global Application API if bot token and app id are set
@@ -102,7 +142,7 @@ pub async fn handle_interaction(st: &AppState, payload: &Value) -> Value {
         match command_name {
             "duty" => handle_duty_command(st).await,
             "queue" => handle_queue_command(st).await,
-            "call-medic" => handle_call_medic_command(sender_id),
+            "call-medic" => handle_call_medic_command(st, sender_id).await,
             _ => json!({
                 "type": 4,
                 "data": {
@@ -125,18 +165,36 @@ async fn handle_duty_command(st: &AppState) -> Value {
         .select(
             "duty_logs",
             &[
-                ("select", "discord_id,clock_in,duty_type".into()),
+                ("select", "discord_id,duty_type".into()),
                 ("status", db::eq("on_duty")),
             ],
         )
         .await
         .unwrap_or_default();
 
-    let users: Vec<UserMetaRow> = st
-        .db
-        .select("users", &[("select", "discord_id,ic_name".into())])
-        .await
-        .unwrap_or_default();
+    let users: Vec<UserMetaRow> = if active_logs.is_empty() {
+        vec![]
+    } else {
+        let ids: Vec<String> = active_logs
+            .iter()
+            .filter(|l| is_valid_snowflake(&l.discord_id))
+            .map(|l| l.discord_id.clone())
+            .collect();
+        if ids.is_empty() {
+            vec![]
+        } else {
+            st.db
+                .select(
+                    "users",
+                    &[
+                        ("select", "discord_id,ic_name".into()),
+                        ("discord_id", format!("in.({})", ids.join(","))),
+                    ],
+                )
+                .await
+                .unwrap_or_default()
+        }
+    };
 
     let name_map: std::collections::HashMap<String, String> = users
         .into_iter()
@@ -153,7 +211,7 @@ async fn handle_duty_command(st: &AppState) -> Value {
             let name = name_map.get(&log.discord_id).map(|s| s.as_str()).unwrap_or("แพทย์");
             let special_badge = match log.duty_type.as_deref() {
                 Some("mentor") => " 🌟 [พี่เลี้ยง]",
-                Some("exam") => " 📝 [สอบหมอ]",
+                Some("exam" | "exam_doctor") => " 📝 [สอบหมอ]",
                 _ => "",
             };
             description.push_str(&format!("{}. **{}** (<@{}>){}\n", i + 1, name, log.discord_id, special_badge));
@@ -223,7 +281,35 @@ async fn handle_queue_command(st: &AppState) -> Value {
     })
 }
 
-fn handle_call_medic_command(sender_id: &str) -> Value {
+async fn handle_call_medic_command(st: &AppState, sender_id: &str) -> Value {
+    if !is_valid_snowflake(sender_id) {
+        return json!({
+            "type": 4,
+            "data": { "content": "❌ ไม่พบตัวตนผู้ใช้งาน Discord ที่ถูกต้อง", "flags": 64 }
+        });
+    }
+
+    let rows: Vec<StaffRoleRow> = st
+        .db
+        .select(
+            "users",
+            &[("select", "role".into()), ("discord_id", db::eq(sender_id))],
+        )
+        .await
+        .unwrap_or_default();
+
+    let is_authorized = rows
+        .first()
+        .and_then(|r| r.role.as_deref())
+        .is_some_and(is_active_staff_role);
+
+    if !is_authorized {
+        return json!({
+            "type": 4,
+            "data": { "content": "❌ เฉพาะบุคลากรแพทย์ที่ปฏิบัติงานในระบบเท่านั้นที่สามารถใช้คำสั่งนี้ได้", "flags": 64 }
+        });
+    }
+
     json!({
         "type": 4,
         "data": {
@@ -236,4 +322,36 @@ fn handle_call_medic_command(sender_id: &str) -> Value {
             }]
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn discord_signature_accepts_valid_and_rejects_tampered() {
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let timestamp = "1700000000";
+        let body = br#"{"type":1}"#;
+
+        let mut msg = Vec::from(timestamp.as_bytes());
+        msg.extend_from_slice(body);
+        let sig_hex = hex::encode(signing_key.sign(&msg).to_bytes());
+
+        assert!(verify_discord_signature(&pub_hex, timestamp, &sig_hex, body));
+        assert!(!verify_discord_signature(&pub_hex, timestamp, &sig_hex, br#"{"type":2}"#));
+        assert!(!verify_discord_signature(&pub_hex, "1700000001", &sig_hex, body));
+        assert!(!verify_discord_signature("", timestamp, &sig_hex, body));
+        assert!(!verify_discord_signature(&pub_hex, timestamp, "badhex", body));
+    }
+
+    #[test]
+    fn snowflake_validation_accepts_only_discord_ids() {
+        assert!(is_valid_snowflake("123456789012345678"));
+        assert!(!is_valid_snowflake("unknown"));
+        assert!(!is_valid_snowflake("12345"));
+        assert!(!is_valid_snowflake("123456789012345678;drop"));
+    }
 }

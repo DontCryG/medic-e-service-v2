@@ -18,11 +18,17 @@ import {
 import { showSuccessAlert, showErrorAlert, showInfoAlert } from '@/utils/alert';
 import { getInitial } from '@/pages/PersonnelSystem/utils/personnelUtils';
 import { getDiscordAvatar } from '@/utils/discordUtils';
+import { isSafeHttpUrl } from '@/utils/sanitize';
 
 const profileSchema = z.object({
   ic_name: z.string().trim().min(2, 'กรุณาระบุชื่อ-นามสกุล IC อย่างน้อย 2 ตัวอักษร'),
   ic_phone: z.string().trim().min(4, 'กรุณาระบุเบอร์โทรศัพท์ IC ที่ถูกต้อง'),
-  avatar_url: z.string().trim().optional().or(z.literal(''))
+  avatar_url: z
+    .string()
+    .trim()
+    .refine((val) => !val || isSafeHttpUrl(val), 'URL รูปภาพต้องขึ้นต้นด้วย http:// หรือ https://')
+    .optional()
+    .or(z.literal(''))
 });
 
 type ProfileFormValues = z.infer<typeof profileSchema>;

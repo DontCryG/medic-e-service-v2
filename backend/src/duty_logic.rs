@@ -24,6 +24,29 @@ pub fn parse_date_or_datetime(s: &str) -> Option<DateTime<Utc>> {
     None
 }
 
+pub const MAX_REPORT_RANGE_DAYS: i64 = 366;
+
+/// Validates date range inputs to prevent reversed windows or unbounded CPU/DB DoS.
+pub fn validate_date_range(
+    start_str: &str,
+    end_str: &str,
+    max_days: i64,
+) -> Result<(DateTime<Utc>, DateTime<Utc>), String> {
+    let start_dt = parse_date_or_datetime(start_str)
+        .ok_or_else(|| "รูปแบบ start_date ไม่ถูกต้อง".to_string())?;
+    let end_dt = parse_date_or_datetime(end_str)
+        .ok_or_else(|| "รูปแบบ end_date ไม่ถูกต้อง".to_string())?;
+
+    if start_dt > end_dt {
+        return Err("วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด".to_string());
+    }
+    if end_dt.signed_duration_since(start_dt).num_days() > max_days {
+        return Err(format!("ช่วงวันที่ต้องไม่เกิน {max_days} วัน"));
+    }
+
+    Ok((start_dt, end_dt))
+}
+
 pub fn round4(x: f64) -> f64 {
     (x * 10000.0).round() / 10000.0
 }
@@ -72,5 +95,13 @@ mod tests {
     #[test]
     fn resume_adds_exact_break_time() {
         assert_eq!(round4(2.0 + minutes(t(0), t(3))), 5.0);
+    }
+
+    #[test]
+    fn validate_date_range_rejects_reversed_and_oversized_spans() {
+        assert!(validate_date_range("2026-11-01", "2026-11-30", 366).is_ok());
+        assert!(validate_date_range("2026-11-30", "2026-11-01", 366).is_err());
+        assert!(validate_date_range("0001-01-01", "9999-12-31", 366).is_err());
+        assert!(validate_date_range("invalid", "2026-11-30", 366).is_err());
     }
 }

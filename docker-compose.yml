@@ -12,13 +12,14 @@ services:
         required: false
     environment:
       - PORT=3001
-      - SUPABASE_URL=${SUPABASE_URL:-https://phxsdgkergzxhljhnteu.supabase.co}
-      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-sb_publishable_V6ZWzZMSbrnN9ZCP_bEoYA_yaXC07B-}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
-      - CORS_ORIGIN=${CORS_ORIGIN:-*}
-      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - medic_net
 
@@ -27,15 +28,16 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        - VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-https://phxsdgkergzxhljhnteu.supabase.co}
-        - VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY:-sb_publishable_V6ZWzZMSbrnN9ZCP_bEoYA_yaXC07B-}
+        - VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-}
+        - VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY:-}
         - VITE_API_URL=/
     container_name: medic_frontend
     restart: unless-stopped
     ports:
       - "80:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - medic_net
 
