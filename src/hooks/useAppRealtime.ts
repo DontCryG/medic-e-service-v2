@@ -12,50 +12,134 @@ interface RealtimeStore {
 
 export const useRealtimeStore = create<RealtimeStore>((set) => ({
   isConnected: false,
-  setIsConnected: (connected: boolean) => set({ isConnected: connected })
+  setIsConnected: (connected: boolean) => set({ isConnected: connected }),
 }));
 
-// Singleton channel references & active query client
+// Singleton channel references & serialized lifecycle state
 type RealtimeChannel = ReturnType<typeof supabase.channel>;
 let dutyQueueChannel: RealtimeChannel | null = null;
 let usersAuthChannel: RealtimeChannel | null = null;
 let operationsChannel: RealtimeChannel | null = null;
 let activeQueryClient: QueryClient | null = null;
+let lifecycleQueue: Promise<void> = Promise.resolve();
+let lifecycleGen = 0;
+let isTearingDown = false;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-function teardownGlobalRealtimeChannels() {
-  for (const ch of [dutyQueueChannel, usersAuthChannel, operationsChannel]) {
-    if (ch) {
-      supabase.removeChannel(ch);
-    }
+function clearReconnectTimer() {
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
   }
-  dutyQueueChannel = null;
-  usersAuthChannel = null;
-  operationsChannel = null;
-  useRealtimeStore.getState().setIsConnected(false);
 }
 
-export function initGlobalRealtimeChannels(queryClient: QueryClient) {
-  activeQueryClient = queryClient;
-
-  const invalidate = (queryKey: readonly unknown[]) => {
-    if (activeQueryClient) {
-      activeQueryClient.invalidateQueries({ queryKey: [...queryKey] });
+function scheduleReconnect(queryClient: QueryClient) {
+  if (isTearingDown || reconnectTimer !== null || !useAuthStore.getState().user) {
+    return;
+  }
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!isTearingDown && useAuthStore.getState().user) {
+      void initGlobalRealtimeChannels(queryClient);
     }
-  };
+  }, 3000);
+}
 
-  // 1. Duty & Queue Channel
-  const existingDQ = supabase.getChannels().find(c => c.topic === 'realtime:rt_duty_queue');
-  if (!dutyQueueChannel || (dutyQueueChannel.state !== 'joined' && dutyQueueChannel.state !== 'joining')) {
-    if (existingDQ) {
-      if (existingDQ.state === 'joined' || existingDQ.state === 'joining') {
-        dutyQueueChannel = existingDQ;
-      } else {
-        supabase.removeChannel(existingDQ);
-        dutyQueueChannel = null;
+function enqueueLifecycle(task: () => Promise<void>): Promise<void> {
+  const next = lifecycleQueue.then(task, task);
+  lifecycleQueue = next.catch(() => {});
+  return next;
+}
+
+function teardownGlobalRealtimeChannels(): Promise<void> {
+  const gen = ++lifecycleGen;
+  clearReconnectTimer();
+
+  return enqueueLifecycle(async () => {
+    if (gen !== lifecycleGen) return;
+    isTearingDown = true;
+    try {
+      const channelsToRemove = new Set<RealtimeChannel>();
+      for (const ch of [dutyQueueChannel, usersAuthChannel, operationsChannel]) {
+        if (ch) channelsToRemove.add(ch);
       }
+      for (const ch of supabase.getChannels()) {
+        if (
+          ch.topic === 'realtime:rt_duty_queue' ||
+          ch.topic === 'realtime:rt_users_auth' ||
+          ch.topic === 'realtime:rt_operations'
+        ) {
+          channelsToRemove.add(ch);
+        }
+      }
+
+      dutyQueueChannel = null;
+      usersAuthChannel = null;
+      operationsChannel = null;
+      useRealtimeStore.getState().setIsConnected(false);
+
+      await Promise.all(Array.from(channelsToRemove, (ch) => supabase.removeChannel(ch)));
+    } finally {
+      isTearingDown = false;
     }
-    if (!dutyQueueChannel || dutyQueueChannel.state === 'closed' || dutyQueueChannel.state === 'errored') {
-      dutyQueueChannel = supabase
+  });
+}
+
+async function ensureChannel(
+  name: string,
+  current: RealtimeChannel | null,
+  expectedGen: number,
+  buildChannel: () => RealtimeChannel
+): Promise<RealtimeChannel | null> {
+  if (expectedGen !== lifecycleGen) return current;
+
+  const topic = `realtime:${name}`;
+  const existing =
+    current ?? supabase.getChannels().find((c) => c.topic === topic) ?? null;
+
+  if (existing && (existing.state === 'joined' || existing.state === 'joining')) {
+    return existing;
+  }
+
+  // Must finish removing any stale channel with the same topic BEFORE creating
+  // a replacement; otherwise RealtimeClient._remove filters by topic name and
+  // tears down the newly created channel mid-handshake.
+  if (existing) {
+    await supabase.removeChannel(existing);
+    if (expectedGen !== lifecycleGen) return null;
+  }
+
+  return buildChannel();
+}
+
+export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<void> {
+  activeQueryClient = queryClient;
+  const expectedGen = lifecycleGen;
+
+  return enqueueLifecycle(async () => {
+    if (expectedGen !== lifecycleGen) return;
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (expectedGen !== lifecycleGen) return;
+    if (!session?.access_token) {
+      useRealtimeStore.getState().setIsConnected(false);
+      return;
+    }
+
+    await supabase.realtime.setAuth(session.access_token);
+    if (expectedGen !== lifecycleGen) return;
+
+    const invalidate = (queryKey: readonly unknown[]) => {
+      if (activeQueryClient) {
+        activeQueryClient.invalidateQueries({ queryKey: [...queryKey] });
+      }
+    };
+
+    // 1. Duty & Queue Channel
+    dutyQueueChannel = await ensureChannel('rt_duty_queue', dutyQueueChannel, expectedGen, () =>
+      supabase
         .channel('rt_duty_queue')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'duty_logs' }, () => {
           invalidate(dutyKeys.all);
@@ -65,62 +149,73 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'queue_status' }, () => {
           invalidate(['queue_users']);
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'queue_manager_logs' }, () => {
-          invalidate(['queue_users']);
-          invalidate(['salary']);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'system_settings' }, () => {
-          invalidate(['system_settings']);
-          invalidate(['queue_users']);
-        })
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'queue_manager_logs' },
+          () => {
+            invalidate(['queue_users']);
+            invalidate(['salary']);
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'system_settings' },
+          () => {
+            invalidate(['system_settings']);
+            invalidate(['queue_users']);
+          }
+        )
         .subscribe((status, err) => {
+          if (isTearingDown) return;
           const isSubscribed = status === 'SUBSCRIBED';
           useRealtimeStore.getState().setIsConnected(isSubscribed);
-          if (err) console.warn('[Realtime] duty_queue error:', err);
-        });
-    }
-  }
-
-  // 2. Users & Positions & Notifications Channel
-  const existingUA = supabase.getChannels().find(c => c.topic === 'realtime:rt_users_auth');
-  if (!usersAuthChannel || (usersAuthChannel.state !== 'joined' && usersAuthChannel.state !== 'joining')) {
-    if (existingUA) {
-      if (existingUA.state === 'joined' || existingUA.state === 'joining') {
-        usersAuthChannel = existingUA;
-      } else {
-        supabase.removeChannel(existingUA);
-        usersAuthChannel = null;
-      }
-    }
-    if (!usersAuthChannel || usersAuthChannel.state === 'closed' || usersAuthChannel.state === 'errored') {
-      usersAuthChannel = supabase
-        .channel('rt_users_auth')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, async (payload) => {
-          invalidate(['users']);
-          invalidate(['queue_users']);
-          invalidate(['salary']);
-
-          const { user: currentUser } = useAuthStore.getState();
-          if (currentUser && payload.new && (payload.new as any).discord_id === currentUser.discord_id) {
-            const { data } = await supabase
-              .from('users')
-              .select('*, positions(*)')
-              .eq('discord_id', currentUser.discord_id)
-              .maybeSingle();
-
-            if (data) {
-              useAuthStore.getState().login({
-                discord_id: data.discord_id,
-                ic_name: data.ic_name,
-                ic_phone: data.ic_phone ?? currentUser.ic_phone,
-                avatar_url: data.avatar_url ?? currentUser.avatar_url,
-                position_id: data.position_id,
-                role: data.role,
-                position: Array.isArray(data.positions) ? data.positions[0] : data.positions
-              });
-            }
+          if (isSubscribed) {
+            clearReconnectTimer();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            if (err) console.warn('[Realtime] duty_queue reconnecting:', err.message);
+            scheduleReconnect(queryClient);
           }
         })
+    );
+
+    // 2. Users & Positions & Notifications Channel
+    usersAuthChannel = await ensureChannel('rt_users_auth', usersAuthChannel, expectedGen, () =>
+      supabase
+        .channel('rt_users_auth')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'users' },
+          async (payload) => {
+            invalidate(['users']);
+            invalidate(['queue_users']);
+            invalidate(['salary']);
+
+            const { user: currentUser } = useAuthStore.getState();
+            if (
+              currentUser &&
+              payload.new &&
+              (payload.new as any).discord_id === currentUser.discord_id
+            ) {
+              const { data } = await supabase
+                .from('users')
+                .select('*, positions(*)')
+                .eq('discord_id', currentUser.discord_id)
+                .maybeSingle();
+
+              if (data) {
+                useAuthStore.getState().login({
+                  discord_id: data.discord_id,
+                  ic_name: data.ic_name,
+                  ic_phone: data.ic_phone ?? currentUser.ic_phone,
+                  avatar_url: data.avatar_url ?? currentUser.avatar_url,
+                  position_id: data.position_id,
+                  role: data.role,
+                  position: Array.isArray(data.positions) ? data.positions[0] : data.positions,
+                });
+              }
+            }
+          }
+        )
         .on('postgres_changes', { event: '*', schema: 'public', table: 'positions' }, () => {
           invalidate(['positions']);
           invalidate(['salary']);
@@ -128,31 +223,28 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => {
           invalidate(['notifications']);
         })
-        .subscribe();
-    }
-  }
+        .subscribe((status) => {
+          if (!isTearingDown && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+            scheduleReconnect(queryClient);
+          }
+        })
+    );
 
-  // 3. Operations Channel (Leave)
-  const existingOp = supabase.getChannels().find(c => c.topic === 'realtime:rt_operations');
-  if (!operationsChannel || (operationsChannel.state !== 'joined' && operationsChannel.state !== 'joining')) {
-    if (existingOp) {
-      if (existingOp.state === 'joined' || existingOp.state === 'joining') {
-        operationsChannel = existingOp;
-      } else {
-        supabase.removeChannel(existingOp);
-        operationsChannel = null;
-      }
-    }
-    if (!operationsChannel || operationsChannel.state === 'closed' || operationsChannel.state === 'errored') {
-      operationsChannel = supabase
+    // 3. Operations Channel (Leave)
+    operationsChannel = await ensureChannel('rt_operations', operationsChannel, expectedGen, () =>
+      supabase
         .channel('rt_operations')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
           invalidate(['leaves']);
           invalidate(['salary']);
         })
-        .subscribe();
-    }
-  }
+        .subscribe((status) => {
+          if (!isTearingDown && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+            scheduleReconnect(queryClient);
+          }
+        })
+    );
+  });
 }
 
 /**
@@ -161,30 +253,46 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient) {
  */
 export function useAppRealtime() {
   const queryClient = useQueryClient();
-  const user = useAuthStore((s) => s.user);
+  const userDiscordId = useAuthStore((s) => s.user?.discord_id ?? null);
 
   useEffect(() => {
-    if (!user) {
-      teardownGlobalRealtimeChannels();
+    if (!userDiscordId) {
+      void teardownGlobalRealtimeChannels();
       return;
     }
 
-    initGlobalRealtimeChannels(queryClient);
+    void initGlobalRealtimeChannels(queryClient);
 
-    // Reconnection watchdog on window focus or network recovery
+    let recheckTimer: ReturnType<typeof setTimeout> | null = null;
     const handleRecheck = () => {
-      initGlobalRealtimeChannels(queryClient);
-      queryClient.invalidateQueries({ queryKey: dutyKeys.all });
-      queryClient.invalidateQueries({ queryKey: ['queue_users'] });
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (recheckTimer !== null) clearTimeout(recheckTimer);
+      recheckTimer = setTimeout(() => {
+        recheckTimer = null;
+        void initGlobalRealtimeChannels(queryClient);
+        queryClient.invalidateQueries({ queryKey: dutyKeys.all });
+        queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      }, 400);
     };
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.access_token) {
+        void supabase.realtime.setAuth(session.access_token).then(() => {
+          void initGlobalRealtimeChannels(queryClient);
+        });
+      }
+    });
 
     window.addEventListener('online', handleRecheck);
     window.addEventListener('focus', handleRecheck);
 
     return () => {
+      if (recheckTimer !== null) clearTimeout(recheckTimer);
+      subscription.unsubscribe();
       window.removeEventListener('online', handleRecheck);
       window.removeEventListener('focus', handleRecheck);
     };
-  }, [queryClient, user]);
+  }, [queryClient, userDiscordId]);
 }
