@@ -3,6 +3,26 @@ import { supabase } from '@/lib/supabase';
 import { useRealtimeStore } from '@/hooks/useAppRealtime';
 import type { QueueUser, QueueStatus } from '../types';
 
+export function sortQueueUsers(users: QueueUser[]): QueueUser[] {
+  const getRank = (u: QueueUser) => {
+    const s = u.status_record?.status;
+    if (s === 'manager') return 1;
+    if (s === 'unavailable') return 3;
+    return 2;
+  };
+
+  const getJoinTime = (u: QueueUser) => {
+    const ts = u.is_volunteer ? u.volunteer_added_at : u.clock_in;
+    return ts ? new Date(ts).getTime() : 0;
+  };
+
+  return [...users].sort((a, b) => {
+    const rankDiff = getRank(a) - getRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    return getJoinTime(a) - getJoinTime(b);
+  });
+}
+
 export function useQueue(currentUserId: string | undefined) {
   // Realtime updates for queue_status, duty_logs, and system_settings are multiplexed via useAppRealtime
   const realtimeConnected = useRealtimeStore((state) => state.isConnected);
@@ -11,7 +31,7 @@ export function useQueue(currentUserId: string | undefined) {
   const { data: queueUsers = [], isLoading, error } = useQuery({
     queryKey: ['queue_users'],
     queryFn: async () => {
-      const [dutyLogsRes, volsRes] = await Promise.all([
+      const [dutyLogsRes, volsRes, queueStatusesRes] = await Promise.all([
         supabase
           .from('duty_logs')
           .select(`
@@ -31,61 +51,54 @@ export function useQueue(currentUserId: string | undefined) {
           .from('system_settings')
           .select('value')
           .eq('key', 'queue_volunteers')
-          .maybeSingle()
+          .maybeSingle(),
+        supabase.from('queue_status').select('*'),
       ]);
 
-      const dutyLogs = dutyLogsRes.data || [];
       if (dutyLogsRes.error) throw dutyLogsRes.error;
       if (volsRes.error) throw volsRes.error;
+      if (queueStatusesRes.error) throw queueStatusesRes.error;
 
-      const activeDiscordIds = Array.from(new Set(dutyLogs.map(d => d.discord_id)));
-      
-      let statusMap = new Map<string, QueueStatus>();
-      if (activeDiscordIds.length > 0) {
-        const { data: queueStatuses, error: queueError } = await supabase
-          .from('queue_status')
-          .select('*')
-          .in('discord_id', activeDiscordIds);
-        
-        if (queueError) throw queueError;
-        statusMap = new Map<string, QueueStatus>(
-          queueStatuses?.map(s => [s.discord_id, s as QueueStatus]) || []
-        );
-      }
+      const dutyLogs = dutyLogsRes.data || [];
+      const statusMap = new Map<string, QueueStatus>(
+        (queueStatusesRes.data || []).map((s) => [s.discord_id, s as QueueStatus])
+      );
 
       // Parse volunteers
-      let volunteers = [];
+      let volunteers: any[] = [];
       if (volsRes.data?.value) {
         try {
           volunteers = JSON.parse(volsRes.data.value);
-        } catch { /* eslint-disable-next-line no-empty */ }
+        } catch {
+          volunteers = [];
+        }
       }
 
       // Map normal users
-      let users: QueueUser[] = dutyLogs.map(log => {
+      const staffUsers: QueueUser[] = dutyLogs.map((log) => {
         const anyUser = log.users as any;
         return {
           discord_id: log.discord_id,
           ic_name: anyUser?.ic_name || 'Unknown',
           avatar_url: anyUser?.avatar_url || null,
           is_current_user: log.discord_id === currentUserId,
+          clock_in: log.clock_in,
           status_record: statusMap.get(log.discord_id) || null,
         };
       });
 
       // Map volunteers
       const volunteerUsers: QueueUser[] = volunteers.map((v: any) => {
-        // Fallback: parse timestamp from ID (e.g. vol_1701234567890_123) if added_at is missing
         let addedAt = v.added_at;
         if (!addedAt) {
           const match = v.id?.match(/vol_(\d+)_/);
           if (match) {
-            addedAt = new Date(parseInt(match[1])).toISOString();
+            addedAt = new Date(parseInt(match[1], 10)).toISOString();
           } else {
-            addedAt = new Date().toISOString(); // ultimate fallback
+            addedAt = new Date().toISOString();
           }
         }
-        
+
         return {
           discord_id: v.id,
           ic_name: v.name + ' (อาสา)',
@@ -95,49 +108,15 @@ export function useQueue(currentUserId: string | undefined) {
           volunteer_added_at: addedAt,
           status_record: {
             discord_id: v.id,
-            status: v.status,
+            status: v.status ?? null,
             manager_start_time: null,
             remark: null,
-            updated_at: addedAt
-          }
+            updated_at: addedAt,
+          },
         };
       });
 
-      users = [...users, ...volunteerUsers];
-
-      // Sort logic:
-      // 1. หมอรันคิว ('manager') อยู่บนสุด (rank 1)
-      // 2. แพทย์ทั่วไป / พร้อมรับคิว ('queued') อยู่ลำดับเดิมตามเวลาเข้าเวร (rank 2)
-      // 3. ไม่สะดวก ('unavailable') อยู่ล่างสุด (rank 3)
-      users.sort((a, b) => {
-        const getRank = (u: QueueUser) => {
-          const s = u.status_record?.status;
-          if (s === 'manager') return 1;
-          if (s === 'unavailable') return 3;
-          return 2;
-        };
-
-        const rankA = getRank(a);
-        const rankB = getRank(b);
-
-        if (rankA !== rankB) {
-          return rankA - rankB;
-        }
-
-        // Within the same rank, preserve chronological order by clock-in/join time
-        const getJoinTime = (user: QueueUser) => {
-          if (user.is_volunteer) {
-            return user.volunteer_added_at ? new Date(user.volunteer_added_at).getTime() : 0;
-          } else {
-            const log = dutyLogs.find(l => l.discord_id === user.discord_id);
-            return log ? new Date(log.clock_in).getTime() : 0;
-          }
-        };
-
-        return getJoinTime(a) - getJoinTime(b);
-      });
-
-      return users;
+      return sortQueueUsers([...staffUsers, ...volunteerUsers]);
     },
     enabled: !!currentUserId,
     refetchInterval: realtimeConnected ? 60_000 : 15_000,

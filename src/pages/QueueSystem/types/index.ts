@@ -2,7 +2,7 @@ export type QueueStatusType = 'unavailable' | 'queued' | 'manager' | null;
 
 export interface QueueStatus {
   discord_id: string;
-  status: NonNullable<QueueStatusType>;
+  status: QueueStatusType;
   manager_start_time: string | null;
   remark: string | null;
   updated_at: string;
@@ -24,6 +24,7 @@ export interface QueueUser {
   avatar_url: string | null;
   is_current_user: boolean;
   is_volunteer?: boolean;
+  clock_in?: string | null;
   volunteer_added_at?: string;
   status_record: QueueStatus | null;
 }

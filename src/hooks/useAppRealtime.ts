@@ -25,6 +25,30 @@ let lifecycleQueue: Promise<void> = Promise.resolve();
 let lifecycleGen = 0;
 let isTearingDown = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let queueInvalidateTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearQueueInvalidateTimer() {
+  if (queueInvalidateTimer !== null) {
+    clearTimeout(queueInvalidateTimer);
+    queueInvalidateTimer = null;
+  }
+}
+
+function scheduleQueueUsersInvalidate() {
+  if (!activeQueryClient) return;
+  if (activeQueryClient.isMutating({ mutationKey: ['queue'] }) > 0) {
+    return;
+  }
+  clearQueueInvalidateTimer();
+  queueInvalidateTimer = setTimeout(() => {
+    queueInvalidateTimer = null;
+    if (!activeQueryClient) return;
+    if (activeQueryClient.isMutating({ mutationKey: ['queue'] }) > 0) {
+      return;
+    }
+    activeQueryClient.invalidateQueries({ queryKey: ['queue_users'] });
+  }, 150);
+}
 
 function clearReconnectTimer() {
   if (reconnectTimer !== null) {
@@ -54,6 +78,7 @@ function enqueueLifecycle(task: () => Promise<void>): Promise<void> {
 function teardownGlobalRealtimeChannels(): Promise<void> {
   const gen = ++lifecycleGen;
   clearReconnectTimer();
+  clearQueueInvalidateTimer();
 
   return enqueueLifecycle(async () => {
     if (gen !== lifecycleGen) return;
@@ -143,17 +168,17 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<vo
         .channel('rt_duty_queue')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'duty_logs' }, () => {
           invalidate(dutyKeys.all);
-          invalidate(['queue_users']);
+          scheduleQueueUsersInvalidate();
           invalidate(['salary']);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'queue_status' }, () => {
-          invalidate(['queue_users']);
+          scheduleQueueUsersInvalidate();
         })
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'queue_manager_logs' },
           () => {
-            invalidate(['queue_users']);
+            scheduleQueueUsersInvalidate();
             invalidate(['salary']);
           }
         )
@@ -162,7 +187,7 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<vo
           { event: '*', schema: 'public', table: 'system_settings' },
           () => {
             invalidate(['system_settings']);
-            invalidate(['queue_users']);
+            scheduleQueueUsersInvalidate();
           }
         )
         .subscribe((status, err) => {
@@ -187,7 +212,7 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<vo
           { event: '*', schema: 'public', table: 'users' },
           async (payload) => {
             invalidate(['users']);
-            invalidate(['queue_users']);
+            scheduleQueueUsersInvalidate();
             invalidate(['salary']);
 
             const { user: currentUser } = useAuthStore.getState();
