@@ -271,6 +271,14 @@ export const api = {
       return res.data;
     },
 
+    forceReload: async (reason?: string) => {
+      const res = await request('/api/admin/force-reload', {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason?.trim() || null }),
+      });
+      return res.data;
+    },
+
     groups: {
       add: async (kind: 'gang' | 'family', name: string) => {
         const res = await request('/api/admin/groups/add', {

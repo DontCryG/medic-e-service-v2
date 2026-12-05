@@ -3,6 +3,11 @@ import { useQueryClient, QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { dutyKeys } from '@/pages/DutySystem/hooks/useDutyQueries';
 import { useAuthStore } from '@/store/authStore';
+import {
+  FORCE_RELOAD_SETTING_KEY,
+  handleForceReloadValue,
+  recordInitialForceReloadBaseline,
+} from '@/utils/forceReload';
 import { create } from 'zustand';
 
 interface RealtimeStore {
@@ -185,9 +190,17 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<vo
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'system_settings' },
-          () => {
+          (payload) => {
             invalidate(['system_settings']);
             scheduleQueueUsersInvalidate();
+            const row = payload.new as { key?: string; value?: string } | undefined;
+            if (row?.key === FORCE_RELOAD_SETTING_KEY && row.value) {
+              handleForceReloadValue(
+                row.value,
+                'realtime',
+                useAuthStore.getState().user?.discord_id
+              );
+            }
           }
         )
         .subscribe((status, err) => {
@@ -288,12 +301,35 @@ export function useAppRealtime() {
 
     void initGlobalRealtimeChannels(queryClient);
 
+    const checkForceReload = async (isInitial: boolean) => {
+      try {
+        const { data } = await supabase
+          .from('system_settings')
+          .select('value')
+          .eq('key', FORCE_RELOAD_SETTING_KEY)
+          .maybeSingle();
+        if (isInitial) {
+          recordInitialForceReloadBaseline(data?.value ?? null);
+        } else if (data?.value) {
+          handleForceReloadValue(
+            data.value,
+            'poll',
+            useAuthStore.getState().user?.discord_id
+          );
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+    void checkForceReload(true);
+
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
     const handleRecheck = () => {
       if (recheckTimer !== null) clearTimeout(recheckTimer);
       recheckTimer = setTimeout(() => {
         recheckTimer = null;
         void initGlobalRealtimeChannels(queryClient);
+        void checkForceReload(false);
         queryClient.invalidateQueries({ queryKey: dutyKeys.all });
         queryClient.invalidateQueries({ queryKey: ['queue_users'] });
         queryClient.invalidateQueries({ queryKey: ['notifications'] });

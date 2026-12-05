@@ -15,6 +15,7 @@ use crate::state::AppState;
 const PROTECTED_SETTING_KEYS: &[&str] = &[
     "maintenance_mode",
     "queue_volunteers",
+    "force_reload_signal",
     "db_cleanup_config",
     "db_cleanup_last_run",
     "db_cleanup_last_report",
@@ -560,6 +561,107 @@ pub async fn save_maintenance(
 }
 
 // ---------------------------------------------------------------------------
+// Admin: Force Reload All Connected Clients (DB-backed Realtime signal)
+// ---------------------------------------------------------------------------
+
+pub const FORCE_RELOAD_COOLDOWN_MS: i64 = 15_000;
+
+#[derive(Deserialize)]
+pub struct ForceReloadReq {
+    pub reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SettingValueRow {
+    value: Option<String>,
+}
+
+pub fn check_force_reload_cooldown(last_triggered_ms: Option<i64>, now_ms: i64) -> Result<(), AppError> {
+    if let Some(last) = last_triggered_ms {
+        let elapsed = now_ms - last;
+        if (0..FORCE_RELOAD_COOLDOWN_MS).contains(&elapsed) {
+            let remaining = (FORCE_RELOAD_COOLDOWN_MS - elapsed + 999) / 1000;
+            return Err(AppError::Conflict(format!(
+                "เพิ่งส่งคำสั่งรีเฟรชไปแล้ว กรุณารออีก {remaining} วินาที"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub async fn trigger_force_reload(
+    State(st): State<Arc<AppState>>,
+    user: AuthUser,
+    payload: Option<Json<ForceReloadReq>>,
+) -> ApiResult<Value> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden);
+    }
+
+    let reason = payload
+        .and_then(|Json(req)| req.reason)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    if reason.as_deref().is_some_and(|s| s.chars().count() > 200) {
+        return Err(AppError::BadRequest("ข้อความเหตุผลต้องไม่เกิน 200 ตัวอักษร".into()));
+    }
+
+    let now = Utc::now();
+    let now_ms = now.timestamp_millis();
+
+    let existing: Vec<SettingValueRow> = st
+        .db
+        .select(
+            "system_settings",
+            &[("select", "value".into()), ("key", eq("force_reload_signal")), ("limit", "1".into())],
+        )
+        .await?;
+    let last_ms = existing
+        .first()
+        .and_then(|r| r.value.as_deref())
+        .and_then(|v| serde_json::from_str::<Value>(v).ok())
+        .and_then(|j| j.get("triggered_at_ms").and_then(|x| x.as_i64()));
+    check_force_reload_cooldown(last_ms, now_ms)?;
+
+    let now_iso = ts(now);
+    let signal = json!({
+        "nonce": now_ms.to_string(),
+        "triggered_at_ms": now_ms,
+        "triggered_at": now_iso,
+        "triggered_by": user.ic_name,
+        "triggered_by_id": user.discord_id,
+        "reason": reason
+    });
+
+    st.db
+        .upsert(
+            "system_settings",
+            "key",
+            &json!({
+                "key": "force_reload_signal",
+                "value": signal.to_string(),
+                "description": "สัญญาณสั่งรีเฟรชหน้าเว็บทุกเครื่อง (Admin Only)",
+                "type": "json",
+                "updated_at": now_iso
+            }),
+        )
+        .await?;
+
+    audit::log_action(
+        &st.db,
+        &user.discord_id,
+        Some(&user.ic_name),
+        "FORCE_RELOAD",
+        "system_setting",
+        Some("force_reload_signal"),
+        Some(&json!({ "nonce": now_ms.to_string(), "reason": reason })),
+    )
+    .await;
+
+    Ok(ok_with("ส่งคำสั่งรีเฟรชไปยังทุกเครื่องสำเร็จ", signal))
+}
+
+// ---------------------------------------------------------------------------
 // Admin: Gangs & Families
 // ---------------------------------------------------------------------------
 
@@ -694,6 +796,7 @@ mod tests {
     fn protected_and_valid_setting_keys() {
         assert!(is_protected_setting_key("maintenance_mode"));
         assert!(is_protected_setting_key("queue_volunteers"));
+        assert!(is_protected_setting_key("force_reload_signal"));
         assert!(is_protected_setting_key("db_cleanup_config"));
         assert!(is_protected_setting_key("db_cleanup_custom"));
         assert!(!is_protected_setting_key("org_name"));
@@ -702,5 +805,15 @@ mod tests {
         assert!(is_valid_setting_key("salary_rate_2"));
         assert!(!is_valid_setting_key("Org Name"));
         assert!(!is_valid_setting_key(""));
+    }
+
+    #[test]
+    fn force_reload_cooldown_blocks_rapid_retriggers() {
+        assert!(check_force_reload_cooldown(None, 1_000_000).is_ok());
+        assert!(matches!(
+            check_force_reload_cooldown(Some(1_000_000), 1_005_000),
+            Err(AppError::Conflict(_))
+        ));
+        assert!(check_force_reload_cooldown(Some(1_000_000), 1_015_000).is_ok());
     }
 }

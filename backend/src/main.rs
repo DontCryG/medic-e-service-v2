@@ -119,6 +119,7 @@ async fn main() {
         .route("/api/admin/settings/save", post(app::save_setting))
         .route("/api/admin/settings/delete", post(app::delete_setting))
         .route("/api/admin/maintenance/save", post(app::save_maintenance))
+        .route("/api/admin/force-reload", post(app::trigger_force_reload))
         .route("/api/admin/groups/add", post(app::add_group))
         .route("/api/admin/groups/update", post(app::update_group))
         .route("/api/admin/groups/delete", post(app::delete_group))

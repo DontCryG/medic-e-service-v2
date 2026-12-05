@@ -6,14 +6,19 @@ import {
   Clock,
   CheckCircle2,
   Eye,
-  Power
+  Power,
+  RefreshCw
 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMaintenanceMode, useSaveMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import type { MaintenanceConfig } from '@/hooks/useMaintenanceMode';
 import { useAuthStore } from '@/store/authStore';
+import { api } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
+import { FORCE_RELOAD_SETTING_KEY, parseForceReloadSignal } from '@/utils/forceReload';
 import { showConfirmDialog, showSuccessAlert, showErrorAlert } from '@/utils/alert';
 import MaintenanceScreen from '@/components/common/MaintenanceScreen';
 
@@ -23,13 +28,70 @@ const maintenanceSchema = z.object({
   estimated_end: z.string().optional(),
 });
 
+const forceReloadSchema = z.object({
+  reason: z.string().trim().max(200, 'ข้อความต้องไม่เกิน 200 ตัวอักษร').optional(),
+});
+
 type MaintenanceFormValues = z.infer<typeof maintenanceSchema>;
+type ForceReloadFormValues = z.infer<typeof forceReloadSchema>;
 
 export default function MaintenanceSettings() {
   const { user } = useAuthStore();
+  const queryClient = useQueryClient();
   const { data: maintenance, isLoading } = useMaintenanceMode();
   const saveMutation = useSaveMaintenanceMode();
   const [showPreview, setShowPreview] = useState(false);
+
+  const { data: lastReloadSignal } = useQuery({
+    queryKey: ['system_settings', FORCE_RELOAD_SETTING_KEY],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('system_settings')
+        .select('value')
+        .eq('key', FORCE_RELOAD_SETTING_KEY)
+        .maybeSingle();
+      if (error) throw error;
+      return parseForceReloadSignal(data?.value ?? null);
+    },
+    staleTime: 10 * 1000,
+  });
+
+  const forceReloadForm = useForm<ForceReloadFormValues>({
+    resolver: zodResolver(forceReloadSchema),
+    defaultValues: { reason: '' },
+  });
+
+  const forceReloadMutation = useMutation({
+    mutationFn: (reason?: string) => api.admin.forceReload(reason),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['system_settings', FORCE_RELOAD_SETTING_KEY], parseForceReloadSignal(data));
+      queryClient.invalidateQueries({ queryKey: ['system_settings'] });
+      forceReloadForm.reset({ reason: '' });
+      showSuccessAlert(
+        'ส่งคำสั่งรีเฟรชสำเร็จ!',
+        'ทุกเครื่องที่เปิดระบบค้างอยู่จะได้รับแจ้งเตือนและรีเฟรชหน้าเว็บอัตโนมัติภายใน 3 วินาที'
+      );
+    },
+    onError: (err: any) => {
+      showErrorAlert('ส่งคำสั่งไม่สำเร็จ', err?.message || 'เกิดข้อผิดพลาดในการสั่งรีเฟรชทุกเครื่อง');
+    },
+  });
+
+  const handleForceReloadSubmit = async (values: ForceReloadFormValues) => {
+    const reason = values.reason?.trim() || '';
+    const result = await showConfirmDialog({
+      title: 'บังคับรีเฟรชหน้าเว็บทุกเครื่อง?',
+      text: reason
+        ? `เหตุผล: "${reason}" — เครื่องที่เปิดระบบค้างอยู่ทุกเครื่องจะรีเฟรชอัตโนมัติหลังแจ้งเตือน 3 วินาที`
+        : 'ทุกเครื่องที่เปิดระบบค้างอยู่จะได้รับแจ้งเตือนและรีเฟรชหน้าเว็บอัตโนมัติใน 3 วินาที (ข้ามเครื่องของคุณ)',
+      icon: 'warning',
+      confirmButtonText: 'ส่งคำสั่งรีเฟรชทุกเครื่อง',
+      confirmButtonColor: '#7e22ce',
+    });
+    if (result.isConfirmed) {
+      forceReloadMutation.mutate(reason || undefined);
+    }
+  };
 
   const {
     register,
@@ -254,6 +316,58 @@ export default function MaintenanceSettings() {
           >
             <Save size={14} />
             <span>{saveMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าข้อความ'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Force Reload All Clients Card */}
+      <form
+        onSubmit={forceReloadForm.handleSubmit(handleForceReloadSubmit)}
+        className="p-5 bg-white rounded-xl border border-slate-200/80 shadow-2xs space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/70 flex items-center justify-center shrink-0">
+              <RefreshCw size={16} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 m-0">
+                บังคับรีเฟรชหน้าเว็บทุกเครื่อง (Force Reload)
+              </h4>
+              <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+                ใช้หลังอัปเดตเวอร์ชันใหม่เพื่อให้ทุกเครื่องโหลดโค้ดล่าสุดอัตโนมัติ (แจ้งเตือนนับถอยหลัง 3 วินาที)
+              </p>
+            </div>
+          </div>
+          {lastReloadSignal?.triggered_at && (
+            <span className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-md shrink-0">
+              ล่าสุด: {new Date(lastReloadSignal.triggered_at).toLocaleString('th-TH')} โดย{' '}
+              <strong className="text-slate-700">{lastReloadSignal.triggered_by}</strong>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+          <div className="flex-1 w-full">
+            <input
+              type="text"
+              {...forceReloadForm.register('reason')}
+              placeholder="ข้อความสั้น ๆ แจ้งผู้ใช้ (ไม่บังคับ) เช่น อัปเดตระบบจัดการคิวเวอร์ชันใหม่"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 font-medium"
+            />
+            {forceReloadForm.formState.errors.reason && (
+              <span className="text-rose-500 text-xs mt-1 block font-medium">
+                {forceReloadForm.formState.errors.reason.message}
+              </span>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={forceReloadMutation.isPending}
+            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold cursor-pointer border-none transition-all shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw size={14} className={forceReloadMutation.isPending ? 'animate-spin' : ''} />
+            <span>{forceReloadMutation.isPending ? 'กำลังส่งคำสั่ง...' : 'รีเฟรชทุกเครื่องเดี๋ยวนี้'}</span>
           </button>
         </div>
       </form>

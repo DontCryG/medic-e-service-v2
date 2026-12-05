@@ -47,7 +47,10 @@ export default function CategorizedSettings() {
   const [newCustomType, setNewCustomType] = useState<'number' | 'text'>('text');
 
   const isInternalSystemKey = (key: string) =>
-    key === 'maintenance_mode' || key === 'queue_volunteers' || key.startsWith('db_cleanup_');
+    key === 'maintenance_mode' ||
+    key === 'queue_volunteers' ||
+    key === 'force_reload_signal' ||
+    key.startsWith('db_cleanup_');
 
   // Sync values from rawSettings / defaults without clobbering dirty inputs during Realtime updates
   useEffect(() => {
