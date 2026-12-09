@@ -88,5 +88,8 @@ pub async fn close_session(db: &Db, s: &Session, at: DateTime<Utc>, status_filte
     if let Err(e) = manager::clear_queue_for(db, &s.discord_id).await {
         warn!("failed to clear queue for {} after closing duty: {e:?}", s.discord_id);
     }
+    if let Err(e) = manager::release_managers_if_below_minimum(db).await {
+        warn!("failed to check minimum on-duty doctors for queue manager: {e:?}");
+    }
     Ok(Some(Closed { deleted: duty <= 0, duty_minutes: duty }))
 }

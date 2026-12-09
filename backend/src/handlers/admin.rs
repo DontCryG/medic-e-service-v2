@@ -150,6 +150,9 @@ pub async fn delete_user(
     st.db.delete_minimal("queue_manager_logs", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("leave_requests", &[("discord_id", eq(target_id))]).await?;
     st.db.delete_minimal("notifications", &[("discord_id", eq(target_id))]).await?;
+    if let Err(e) = crate::services::manager::release_managers_if_below_minimum(&st.db).await {
+        tracing::warn!("failed to check minimum on-duty doctors after user deletion: {e:?}");
+    }
 
     // 2. Delete user record from users table
     let deleted = st.db.delete("users", &[("discord_id", eq(target_id))]).await?;

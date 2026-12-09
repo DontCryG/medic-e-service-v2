@@ -1,9 +1,10 @@
 import { useState, useRef } from 'react';
-import { History, UserPlus, LayoutGrid } from 'lucide-react';
+import { History, UserPlus, LayoutGrid, Info } from 'lucide-react';
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
 import PageHeader from '@/components/common/PageHeader';
 import { useAuthStore } from '@/store/authStore';
+import { useAppConfig } from '@/hooks/useAppConfig';
 import { useQueue } from './hooks/useQueue';
 import { useQueueMutations } from './hooks/useQueueMutations';
 import { QueueRow } from './components/QueueRow';
@@ -11,8 +12,13 @@ import { HistoryModal } from './components/HistoryModal';
 
 export function QueueSystem() {
   const { user } = useAuthStore();
+  const { config } = useAppConfig();
   const { queueUsers, isLoading, realtimeConnected, error } = useQueue(user?.discord_id);
   const { addVolunteer } = useQueueMutations();
+
+  const minDoctorsForManager = Math.max(1, Number(config.queue_manager_min_doctors) || 3);
+  const activeDoctorCount = queueUsers.filter((u) => !u.is_volunteer).length;
+  const canBecomeManager = activeDoctorCount >= minDoctorsForManager;
   
   const [volunteerName, setVolunteerName] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -76,6 +82,16 @@ export function QueueSystem() {
         }
       />
 
+      {!isLoading && activeDoctorCount > 0 && !canBecomeManager && (
+        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-medium">
+          <Info size={15} className="text-amber-600 shrink-0" />
+          <span>
+            ขณะนี้มีแพทย์เข้าเวรจริง <strong className="tabular-nums">{activeDoctorCount}</strong> คน — ต้องมีอย่างน้อย{' '}
+            <strong className="tabular-nums">{minDoctorsForManager}</strong> คน (ไม่รวมแพทย์อาสาและคนพักเบรก) จึงจะกดติ๊ก <strong>ผู้จัดการคิว</strong> ได้
+          </span>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl shadow-2xs border border-slate-200/80 overflow-visible mb-6">
         <div className="w-full overflow-x-auto pb-[120px] -mb-[120px]">
           <table className="w-full min-w-[760px] text-left border-collapse text-xs">
@@ -103,7 +119,13 @@ export function QueueSystem() {
                 </tr>
               ) : queueUsers.length > 0 ? (
                 queueUsers.map(queueUser => (
-                  <QueueRow key={queueUser.discord_id} user={queueUser} />
+                  <QueueRow
+                    key={queueUser.discord_id}
+                    user={queueUser}
+                    canBecomeManager={canBecomeManager}
+                    minDoctorsForManager={minDoctorsForManager}
+                    activeDoctorCount={activeDoctorCount}
+                  />
                 ))
               ) : (
                 <tr>

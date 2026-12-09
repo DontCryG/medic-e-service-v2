@@ -199,7 +199,7 @@ pub async fn update_status(
         return Err(AppError::Forbidden);
     }
 
-    // Require an active on_duty session (not on break / not clocked out) before becoming manager.
+    // Require an active on_duty session (not on break / not clocked out) AND minimum on-duty doctors before becoming manager.
     if new_status == Some("manager") {
         let on_duty = active_session(&st.db, target_id)
             .await?
@@ -208,6 +208,13 @@ pub async fn update_status(
             return Err(AppError::BadRequest(
                 "แพทย์ต้องกำลังเข้าเวร (ไม่อยู่ระหว่างพักเบรก) จึงจะเป็นผู้จัดการคิวได้".into(),
             ));
+        }
+        let min_required = manager::get_min_doctors_for_manager(&st.db).await;
+        let on_duty_count = manager::count_on_duty_doctors(&st.db).await?;
+        if !manager::meets_min_doctors_for_manager(on_duty_count, min_required) {
+            return Err(AppError::BadRequest(format!(
+                "ต้องมีแพทย์เข้าเวรอย่างน้อย {min_required} คนจึงจะรันคิวได้ (ปัจจุบันเข้าเวรอยู่ {on_duty_count} คน)"
+            )));
         }
     }
 

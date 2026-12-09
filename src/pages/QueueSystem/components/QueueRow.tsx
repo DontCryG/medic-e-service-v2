@@ -5,13 +5,22 @@ import { useQueueMutations } from '../hooks/useQueueMutations';
 
 interface QueueRowProps {
   user: QueueUser;
+  canBecomeManager?: boolean;
+  minDoctorsForManager?: number;
+  activeDoctorCount?: number;
 }
 
-export function QueueRow({ user }: QueueRowProps) {
+export function QueueRow({
+  user,
+  canBecomeManager = true,
+  minDoctorsForManager = 3,
+  activeDoctorCount,
+}: QueueRowProps) {
   const { updateStatus, updateRemark, updateVolunteer, removeVolunteer } = useQueueMutations();
 
   const statusRecord = user.status_record;
   const currentStatus: QueueStatusType = statusRecord?.status || null;
+  const isManagerLocked = !canBecomeManager && currentStatus !== 'manager';
   const [remark, setRemark] = useState(statusRecord?.remark || '');
   const [isRemoving, setIsRemoving] = useState(false);
   const processingRef = useRef(false);
@@ -27,6 +36,7 @@ export function QueueRow({ user }: QueueRowProps) {
   // Handle Checkbox Changes (optimistic state lives in React Query cache — zero flicker)
   const handleStatusChange = async (clickedStatus: Exclude<QueueStatusType, null>) => {
     if (processingRef.current) return;
+    if (clickedStatus === 'manager' && isManagerLocked) return;
     processingRef.current = true;
 
     const nextStatus: QueueStatusType = currentStatus === clickedStatus ? null : clickedStatus;
@@ -158,11 +168,32 @@ export function QueueRow({ user }: QueueRowProps) {
           <span className="text-slate-300">-</span>
         ) : (
           <div className="flex flex-col items-center gap-1">
-            <label className={`relative inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-200 cursor-pointer ${currentStatus === 'manager' ? 'bg-sky-500 border-sky-600 text-white shadow-md shadow-sky-500/25 scale-105' : 'bg-slate-50 border-slate-200 text-slate-300 hover:border-slate-300 hover:text-slate-400'}`} title="ผู้จัดการคิว">
+            <label
+              className={`relative inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-200 ${
+                isManagerLocked
+                  ? 'bg-slate-100 border-slate-200 text-slate-300 opacity-50 cursor-not-allowed'
+                  : currentStatus === 'manager'
+                  ? 'bg-sky-500 border-sky-600 text-white shadow-md shadow-sky-500/25 scale-105 cursor-pointer'
+                  : 'bg-slate-50 border-slate-200 text-slate-300 hover:border-slate-300 hover:text-slate-400 cursor-pointer'
+              }`}
+              title={
+                isManagerLocked
+                  ? `ต้องมีแพทย์เข้าเวรอย่างน้อย ${minDoctorsForManager} คนจึงจะรันคิวได้${
+                      typeof activeDoctorCount === 'number' ? ` (ปัจจุบัน ${activeDoctorCount} คน)` : ''
+                    }`
+                  : 'ผู้จัดการคิว'
+              }
+            >
               <input
                 type="checkbox"
                 className="absolute opacity-0 w-0 h-0"
                 checked={currentStatus === 'manager'}
+                disabled={isManagerLocked}
+                aria-label={
+                  isManagerLocked
+                    ? `ผู้จัดการคิว (ล็อก: ต้องมีแพทย์เข้าเวรอย่างน้อย ${minDoctorsForManager} คน)`
+                    : 'ผู้จัดการคิว'
+                }
                 onChange={() => handleStatusChange('manager')}
               />
               <Check size={18} strokeWidth={3} />

@@ -85,8 +85,11 @@ pub async fn toggle_break(
         if n == 0 {
             return Err(changed_elsewhere());
         }
-        // Doctors on break leave the queue.
+        // Doctors on break leave the queue; auto-release active manager if fewer than minimum on-duty doctors remain.
         manager::clear_queue_for(&st.db, target_id).await?;
+        if let Err(e) = manager::release_managers_if_below_minimum(&st.db).await {
+            tracing::warn!("failed to check minimum on-duty doctors after break start: {e:?}");
+        }
         info!("☕ [Break Start] Doctor {target_id} started break");
         discord::notify_break(Arc::clone(&st), target_id.to_string(), true);
         return Ok(ok_with("เริ่มพักเบรก", json!({ "status": "on_break" })));

@@ -71,6 +71,17 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     defaultValue: '2'
   },
   {
+    key: 'queue_manager_min_doctors',
+    label: 'จำนวนแพทย์เข้าเวรขั้นต่ำในการรันคิว',
+    category: 'queue',
+    categoryLabel: 'ระบบคิวและเวลาเวร',
+    description: 'ต้องมีแพทย์ที่เข้าเวรจริง (ไม่รวมแพทย์อาสาและคนพักเบรก) อย่างน้อยกี่คน จึงจะสามารถติ๊กเป็นผู้จัดการคิวได้ และระบบจะปลดอัตโนมัติหากจำนวนลดต่ำกว่าเกณฑ์',
+    example: '3 (หมายถึงต้องมีแพทย์เข้าเวรอย่างน้อย 3 คน)',
+    type: 'number',
+    unit: 'คน',
+    defaultValue: '3'
+  },
+  {
     key: 'target_duty_hours',
     label: 'เป้าหมายชั่วโมงเวรมาตรฐาน',
     category: 'queue',
@@ -235,6 +246,7 @@ export interface AppConfig {
   announcement_banner: string;
   queue_bonus_min_minutes: number;
   queue_bonus_hours: number;
+  queue_manager_min_doctors: number;
   target_duty_hours: number;
   vacation_min_duty_days: number;
   vacation_notice_detail: string;

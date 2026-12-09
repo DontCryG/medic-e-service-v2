@@ -476,6 +476,10 @@ pub async fn save_setting(
     )
     .await;
 
+    if key == crate::services::manager::SETTING_KEY_MIN_DOCTORS_FOR_MANAGER {
+        let _ = crate::services::manager::release_managers_if_below_minimum(&st.db).await;
+    }
+
     Ok(ok_with("บันทึกการตั้งค่าสำเร็จ", row))
 }
 
