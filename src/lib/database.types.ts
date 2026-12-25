@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.17"
+    PostgrestVersion: "14.15"
   }
   public: {
     Tables: {
@@ -23,6 +23,7 @@ export type Database = {
           id: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string | null
@@ -49,6 +50,40 @@ export type Database = {
           },
         ]
       }
+      audit_logs: {
+        Row: {
+          action: string
+          actor_discord_id: string
+          actor_name: string | null
+          created_at: string
+          details: Json | null
+          id: string
+          target_id: string | null
+          target_type: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_discord_id: string
+          actor_name?: string | null
+          created_at?: string
+          details?: Json | null
+          id?: string
+          target_id?: string | null
+          target_type: string
+        }
+        Update: {
+          action?: string
+          actor_discord_id?: string
+          actor_name?: string | null
+          created_at?: string
+          details?: Json | null
+          id?: string
+          target_id?: string | null
+          target_type?: string
+        }
+        Relationships: []
+      }
       duty_logs: {
         Row: {
           clock_in: string
@@ -63,6 +98,7 @@ export type Database = {
           total_break_minutes: number | null
           total_duty_minutes: number | null
         }
+        ComputedFields: never
         Insert: {
           clock_in?: string
           clock_out?: string | null
@@ -105,6 +141,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -123,6 +160,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -135,50 +173,6 @@ export type Database = {
         }
         Relationships: []
       }
-      general_requests: {
-        Row: {
-          admin_comment: string | null
-          created_at: string | null
-          description: string | null
-          discord_id: string | null
-          id: string
-          request_type: string
-          status: string | null
-          title: string
-          updated_at: string | null
-        }
-        Insert: {
-          admin_comment?: string | null
-          created_at?: string | null
-          description?: string | null
-          discord_id?: string | null
-          id?: string
-          request_type: string
-          status?: string | null
-          title: string
-          updated_at?: string | null
-        }
-        Update: {
-          admin_comment?: string | null
-          created_at?: string | null
-          description?: string | null
-          discord_id?: string | null
-          id?: string
-          request_type?: string
-          status?: string | null
-          title?: string
-          updated_at?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "general_requests_discord_id_fkey"
-            columns: ["discord_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["discord_id"]
-          },
-        ]
-      }
       inventory_logs: {
         Row: {
           created_at: string | null
@@ -190,6 +184,7 @@ export type Database = {
           quantity: number
           type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -233,6 +228,7 @@ export type Database = {
           start_date: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           admin_comment?: string | null
           approved_by?: string | null
@@ -278,6 +274,7 @@ export type Database = {
           title: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           discord_id: string
@@ -309,6 +306,7 @@ export type Database = {
           oc_rate: number
           rank: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ic_rate?: number | null
@@ -327,41 +325,6 @@ export type Database = {
         }
         Relationships: []
       }
-      queue_logs: {
-        Row: {
-          agency_id: string | null
-          amount: number
-          created_at: string
-          discord_id: string
-          id: string
-          type: string
-        }
-        Insert: {
-          agency_id?: string | null
-          amount?: number
-          created_at?: string
-          discord_id: string
-          id?: string
-          type: string
-        }
-        Update: {
-          agency_id?: string | null
-          amount?: number
-          created_at?: string
-          discord_id?: string
-          id?: string
-          type?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "queue_logs_discord_id_fkey"
-            columns: ["discord_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["discord_id"]
-          },
-        ]
-      }
       queue_manager_logs: {
         Row: {
           created_at: string | null
@@ -371,6 +334,7 @@ export type Database = {
           id: string
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           discord_id: string
@@ -401,40 +365,23 @@ export type Database = {
         Row: {
           discord_id: string
           manager_start_time: string | null
-            remark: string | null
+          remark: string | null
           status: string | null
-          story_gang_1: string | null
-          story_gang_2: string | null
-          story_locked: boolean | null
-          story_premium: number | null
-          story_target_time: string | null
-          story_type: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           discord_id: string
           manager_start_time?: string | null
-            remark?: string | null
+          remark?: string | null
           status?: string | null
-          story_gang_1?: string | null
-          story_gang_2?: string | null
-          story_locked?: boolean | null
-          story_premium?: number | null
-          story_target_time?: string | null
-          story_type?: string | null
           updated_at?: string | null
         }
         Update: {
           discord_id?: string
           manager_start_time?: string | null
-            remark?: string | null
+          remark?: string | null
           status?: string | null
-          story_gang_1?: string | null
-          story_gang_2?: string | null
-          story_locked?: boolean | null
-          story_premium?: number | null
-          story_target_time?: string | null
-          story_type?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -442,53 +389,6 @@ export type Database = {
             foreignKeyName: "fk_queue_status_users"
             columns: ["discord_id"]
             isOneToOne: true
-            referencedRelation: "users"
-            referencedColumns: ["discord_id"]
-          },
-        ]
-      }
-      story_logs: {
-        Row: {
-          created_at: string | null
-          discord_id: string
-          duration_minutes: number | null
-          end_time: string | null
-          gang_1: string | null
-          gang_2: string | null
-          id: string
-          start_time: string
-          story_target_time: string | null
-          story_type: string | null
-        }
-        Insert: {
-          created_at?: string | null
-          discord_id: string
-          duration_minutes?: number | null
-          end_time?: string | null
-          gang_1?: string | null
-          gang_2?: string | null
-          id?: string
-          start_time: string
-          story_target_time?: string | null
-          story_type?: string | null
-        }
-        Update: {
-          created_at?: string | null
-          discord_id?: string
-          duration_minutes?: number | null
-          end_time?: string | null
-          gang_1?: string | null
-          gang_2?: string | null
-          id?: string
-          start_time?: string
-          story_target_time?: string | null
-          story_type?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "fk_story_logs_users"
-            columns: ["discord_id"]
-            isOneToOne: false
             referencedRelation: "users"
             referencedColumns: ["discord_id"]
           },
@@ -503,6 +403,7 @@ export type Database = {
           updated_at: string | null
           value: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -531,6 +432,7 @@ export type Database = {
           position_id: string | null
           role: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -564,7 +466,28 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      bangkok_date: { Args: { ts: string }; Returns: string }
+      calculate_salary_summary: {
+        Args: { p_end_date: string; p_start_date: string }
+        Returns: {
+          agency_gacha: number
+          coins: number
+          discord_id: string
+          gacha_ic: number
+          gacha_premium: number
+          gacha_promote: number
+          ic_name: string
+          ic_salary: number
+          mentor_money: number
+          oc_money: number
+          oc_points: number
+          position_name: string
+          story_count: number
+          story_money: number
+          total_hours: number
+          total_minutes: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never
@@ -583,12 +506,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -612,11 +535,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -637,11 +560,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -662,11 +585,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -679,11 +602,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -697,5 +620,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-
-

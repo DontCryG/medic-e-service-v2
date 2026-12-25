@@ -25,11 +25,12 @@ All schema constraints, indexes, Realtime publications, and Zero-Trust RLS polic
 3. **Apply migrations** via Supabase CLI (`supabase db push`) or in order via SQL Editor:
    - `20261128000100_constraints_and_indexes.sql`
    - `20261128000200_full_rls_lockdown.sql`
+   - `20261218000100_hardening_and_validation.sql` (moves RLS helpers to `private`, consolidates `system_settings` SELECT policies, pins `search_path`, indexes legacy FK columns, and validates the 6 CHECK constraints)
 4. **Regenerate TypeScript database types** after pushing:
    ```bash
    supabase gen types typescript --linked > src/lib/database.types.ts
    ```
-5. **(Optional) Validate historical data constraints** after verifying legacy rows:
+5. **(Standalone reference)** If applying only the first two migrations manually, validate historical data constraints after verifying legacy rows (already included in `20261218000100_hardening_and_validation.sql`):
    ```sql
    ALTER TABLE public.duty_logs VALIDATE CONSTRAINT chk_duty_logs_status;
    ALTER TABLE public.duty_logs VALIDATE CONSTRAINT chk_duty_logs_non_negative;
