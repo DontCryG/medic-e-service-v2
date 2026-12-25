@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import { useUiStore } from '@/store/uiStore';
 import { useRealtimeStore } from '@/hooks/useAppRealtime';
 import { isAdmin as checkIsAdmin } from '@/utils/permissions';
-import { getInitial } from '../pages/PersonnelSystem/utils/personnelUtils';
+import UserAvatar from '@/components/common/UserAvatar';
 import {
   Search,
   Menu,
@@ -227,19 +227,12 @@ export default function Header({ setIsMobileMenuOpen, isSidebarCollapsed, setIsS
           className="flex items-center gap-2.5 p-1 pr-3 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer border border-transparent hover:border-slate-200/60 group bg-transparent text-left"
           title="คลิกเพื่อแก้ไขโปรไฟล์ส่วนตัว"
         >
-          <div className="w-8 h-8 rounded-lg bg-purple-100 border border-purple-200/60 flex items-center justify-center text-purple-700 font-black text-xs overflow-hidden shrink-0 group-hover:scale-105 transition-transform relative">
-            <span className="select-none">{getInitial(user?.ic_name)}</span>
-            {user?.avatar_url && (
-              <img
-                src={user.avatar_url}
-                alt="Profile"
-                className="absolute inset-0 w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
-            )}
-          </div>
+          <UserAvatar
+            src={user?.avatar_url}
+            name={user?.ic_name}
+            alt="Profile"
+            className="w-8 h-8 rounded-lg bg-purple-100 border border-purple-200/60 flex items-center justify-center text-purple-700 font-black text-xs overflow-hidden shrink-0 group-hover:scale-105 transition-transform"
+          />
           <div className="hidden sm:flex flex-col items-start justify-center">
             <span className="text-xs font-bold text-slate-800 leading-tight truncate max-w-[130px] group-hover:text-purple-700 transition-colors">
               {user?.ic_name || 'แพทย์'}

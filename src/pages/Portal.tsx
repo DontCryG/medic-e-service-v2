@@ -6,6 +6,7 @@ import { enterpriseSwal, showErrorAlert } from '@/utils/alert';
 import { useAuthStore } from '../store/authStore';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { getDiscordAvatar } from '@/utils/discordUtils';
+import UserAvatar from '@/components/common/UserAvatar';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -197,17 +198,12 @@ export default function Portal() {
           className="w-full max-w-[380px] mx-auto animate-in fade-in duration-150"
         >
           <div className="flex items-center gap-3 mb-6 pb-5 border-b border-slate-100">
-            {avatarUrl ? (
-              <img 
-                src={avatarUrl} 
-                alt="Avatar" 
-                className="w-12 h-12 rounded-xl border border-slate-200 object-cover shrink-0" 
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200/60 flex items-center justify-center text-purple-600 shrink-0">
-                <Users size={22} />
-              </div>
-            )}
+            <UserAvatar
+              src={avatarUrl}
+              alt="Avatar"
+              className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200/60 flex items-center justify-center text-purple-600 overflow-hidden shrink-0"
+              fallback={<Users size={22} />}
+            />
             <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900 m-0">ลงทะเบียนบุคลากรใหม่</h3>
               <p className="text-xs text-slate-500 m-0 mt-0.5 truncate">Discord ID: {discordId}</p>

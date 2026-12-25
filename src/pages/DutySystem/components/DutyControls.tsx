@@ -1,6 +1,7 @@
 import DutyWeeklyProgress from "./DutyWeeklyProgress";
 import { Play, Square, Clock, RefreshCw, Loader2, Gift, Coffee } from "lucide-react";
-import { formatTime, getInitial } from "../utils/dutyUtils";
+import { formatTime } from "../utils/dutyUtils";
+import UserAvatar from "@/components/common/UserAvatar";
 import { useDutyTimer, MAX_BREAK_SECONDS } from "../hooks/useDutyTimer";
 import { isAdmin } from "@/utils/permissions";
 
@@ -45,19 +46,19 @@ export default function DutyControls({
         {/* Doctor Info Section */}
         <div className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-4 w-full xl:w-auto">
           <div className="relative shrink-0">
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-black overflow-hidden border transition-all ${
-              isOnDuty 
-                ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-500/20" 
-                : isOnBreak 
-                ? "border-amber-500/40 bg-amber-50 text-amber-700 ring-2 ring-amber-500/20" 
-                : "border-slate-200 bg-slate-100 text-slate-700"
-            }`}>
-              {avatarUrl ? (
-                <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                getInitial(profile?.ic_name)
-              )}
-            </div>
+            <UserAvatar
+              src={avatarUrl}
+              name={profile?.ic_name}
+              alt="Avatar"
+              fallbackInitial="M"
+              className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl font-black overflow-hidden border transition-all ${
+                isOnDuty 
+                  ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-500/20" 
+                  : isOnBreak 
+                  ? "border-amber-500/40 bg-amber-50 text-amber-700 ring-2 ring-amber-500/20" 
+                  : "border-slate-200 bg-slate-100 text-slate-700"
+              }`}
+            />
             <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${
               isOnDuty ? "bg-emerald-500" : isOnBreak ? "bg-amber-500" : "bg-slate-300"
             }`} />

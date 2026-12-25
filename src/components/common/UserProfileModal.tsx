@@ -17,8 +17,8 @@ import {
   Stethoscope
 } from 'lucide-react';
 import { showSuccessAlert, showErrorAlert, showInfoAlert } from '@/utils/alert';
-import { getInitial } from '@/pages/PersonnelSystem/utils/personnelUtils';
-import { getDiscordAvatar } from '@/utils/discordUtils';
+import UserAvatar from '@/components/common/UserAvatar';
+import { getDefaultDiscordAvatar, getDiscordAvatar } from '@/utils/discordUtils';
 import { isSafeHttpUrl } from '@/utils/sanitize';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 
@@ -45,7 +45,6 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncingDiscord, setIsSyncingDiscord] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const {
     register,
@@ -74,10 +73,6 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
       });
     }
   }, [isOpen, user, reset]);
-
-  useEffect(() => {
-    setImageError(false);
-  }, [currentAvatarUrl]);
 
   useEscapeKey(onClose, isOpen);
 
@@ -119,23 +114,13 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
       const canLoad = await testImageLoad(discordAvatar);
       if (canLoad) {
         setValue('avatar_url', discordAvatar, { shouldDirty: true, shouldValidate: true });
-        setImageError(false);
         showSuccessAlert('ดึงรูปสำเร็จ!', 'ดึงรูปโปรไฟล์ล่าสุดจาก Discord ของคุณเรียบร้อยแล้ว');
       } else {
         // Custom avatar hash expired on Discord CDN -> Fallback to official Discord embed default avatar
-        let fallbackUrl = '';
-        if (user.discord_id) {
-          try {
-            const idx = Number((BigInt(user.discord_id) >> 22n) % 6n);
-            fallbackUrl = `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
-          } catch {
-            fallbackUrl = 'https://cdn.discordapp.com/embed/avatars/0.png';
-          }
-        }
+        const fallbackUrl = user.discord_id ? getDefaultDiscordAvatar(user.discord_id) : '';
 
         if (fallbackUrl && (await testImageLoad(fallbackUrl))) {
           setValue('avatar_url', fallbackUrl, { shouldDirty: true, shouldValidate: true });
-          setImageError(false);
           showInfoAlert(
             'ดึงรูปโปรไฟล์สำเร็จ (Default Avatar)',
             'เนื่องจากรูปโปรไฟล์เดิมในเซสชันหมดอายุ ระบบจึงใช้รูปเริ่มต้นของ Discord แทน หากต้องการรูปโปรไฟล์ล่าสุด ให้ล็อกเอาท์แล้วล็อกอินใหม่ด้วย Discord ครับ'
@@ -230,26 +215,17 @@ export default function UserProfileModal({ isOpen, onClose }: UserProfileModalPr
           {/* Avatar Banner & Quick Info */}
           <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-50/90 to-purple-50/30 border border-slate-200/80 flex items-center gap-4">
             <div className="relative group shrink-0">
-              <div className="w-16 h-16 rounded-2xl bg-purple-100/70 border-2 border-purple-200 overflow-hidden flex items-center justify-center text-purple-700 font-black text-xl shadow-xs relative">
-                <span className="select-none">{getInitial(user.ic_name)}</span>
-                {currentAvatarUrl && !imageError && (
-                  <img 
-                    src={currentAvatarUrl} 
-                    alt="Preview" 
-                    className="absolute inset-0 w-full h-full object-cover"
-                    onError={() => {
-                      if (user?.discord_id && currentAvatarUrl.includes('cdn.discordapp.com/avatars')) {
-                        try {
-                          const idx = Number((BigInt(user.discord_id) >> 22n) % 6n);
-                          setValue('avatar_url', `https://cdn.discordapp.com/embed/avatars/${idx}.png`, { shouldDirty: true });
-                          return;
-                        } catch {}
-                      }
-                      setImageError(true);
-                    }}
-                  />
-                )}
-              </div>
+              <UserAvatar
+                src={currentAvatarUrl}
+                name={user.ic_name}
+                alt="Preview"
+                className="w-16 h-16 rounded-2xl bg-purple-100/70 border-2 border-purple-200 overflow-hidden flex items-center justify-center text-purple-700 font-black text-xl shadow-xs"
+                onImageError={(failedUrl) => {
+                  if (user?.discord_id && failedUrl.includes('cdn.discordapp.com/avatars')) {
+                    setValue('avatar_url', getDefaultDiscordAvatar(user.discord_id), { shouldDirty: true });
+                  }
+                }}
+              />
             </div>
 
             <div className="min-w-0 flex-1">

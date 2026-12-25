@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, ShieldAlert, UserCog } from 'lucide-react';
-import { getInitial } from '../utils/personnelUtils';
+import UserAvatar from '@/components/common/UserAvatar';
 import SmartSelect from '../../../components/common/SmartSelect';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { api } from '@/lib/api';
@@ -85,13 +85,12 @@ export default function EditPersonnelModal({
         {/* User Card Pill */}
         <div className="p-5 pb-0">
           <div className="flex items-center gap-3 p-3 bg-slate-50/80 rounded-xl border border-slate-200/80">
-            <div 
+            <UserAvatar
+              src={user.avatar_url}
+              name={user.ic_name}
+              alt="Avatar"
               className="w-10 h-10 rounded-lg bg-purple-100 text-purple-700 border border-purple-200/60 flex items-center justify-center font-bold text-sm overflow-hidden shrink-0"
-            >
-              {user.avatar_url ? (
-                <img src={user.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
-              ) : getInitial(user.ic_name)}
-            </div>
+            />
             <div className="min-w-0">
               <div className="font-bold text-xs text-slate-900 truncate">{user.ic_name}</div>
               <div className="text-[11px] font-mono text-slate-400 truncate">ID: {user.discord_id}</div>

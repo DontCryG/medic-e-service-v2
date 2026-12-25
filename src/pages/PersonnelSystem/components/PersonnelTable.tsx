@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Users, Search, Edit2, Trash2, Clock } from 'lucide-react';
-import { getInitial } from '../utils/personnelUtils';
+import UserAvatar from '@/components/common/UserAvatar';
 import { isAdmin } from '@/utils/permissions';
 import TableSkeleton from '@/components/common/TableSkeleton';
 import EmptyState from '@/components/common/EmptyState';
@@ -124,13 +124,12 @@ const PersonnelTable = memo(function PersonnelTable({
                   <tr key={user.discord_id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="p-3 text-slate-700 align-middle">
                       <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-md bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 shadow-sm">
-                          {user.avatar_url ? (
-                            <img src={user.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
-                          ) : (
-                            getInitial(user.ic_name)
-                          )}
-                        </div>
+                        <UserAvatar
+                          src={user.avatar_url}
+                          name={user.ic_name}
+                          alt="Avatar"
+                          className="w-7 h-7 rounded-md bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 shadow-sm"
+                        />
                         <div>
                           <div className="font-semibold text-slate-800 text-sm">{user.ic_name}</div>
                           <div className="text-xs text-slate-400 mt-0.5">{user.ic_phone || '-'}</div>

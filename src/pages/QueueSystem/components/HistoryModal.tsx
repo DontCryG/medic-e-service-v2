@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
+import UserAvatar from '@/components/common/UserAvatar';
 import { 
   X, 
   Calendar, 
@@ -500,17 +501,13 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2.5">
-                              {data.avatar_url ? (
-                                <img 
-                                  src={data.avatar_url} 
-                                  alt={data.ic_name} 
-                                  className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0" 
-                                />
-                              ) : (
-                                <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center text-xs font-bold shrink-0">
-                                  {data.ic_name.charAt(0) || 'M'}
-                                </div>
-                              )}
+                              <UserAvatar
+                                src={data.avatar_url}
+                                name={data.ic_name}
+                                alt={data.ic_name}
+                                fallbackInitial="M"
+                                className="w-7 h-7 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center text-xs font-bold overflow-hidden shrink-0"
+                              />
                               <span className="font-bold text-slate-900">{data.ic_name}</span>
                             </div>
                           </td>
@@ -593,17 +590,13 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
-                            {log.avatar_url ? (
-                              <img 
-                                src={log.avatar_url} 
-                                alt={log.ic_name} 
-                                className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0" 
-                              />
-                            ) : (
-                              <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center text-xs font-bold shrink-0">
-                                {log.ic_name.charAt(0) || 'M'}
-                              </div>
-                            )}
+                            <UserAvatar
+                              src={log.avatar_url}
+                              name={log.ic_name}
+                              alt={log.ic_name}
+                              fallbackInitial="M"
+                              className="w-7 h-7 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center text-xs font-bold overflow-hidden shrink-0"
+                            />
                             <span className="font-bold text-slate-900">{log.ic_name}</span>
                           </div>
                         </td>

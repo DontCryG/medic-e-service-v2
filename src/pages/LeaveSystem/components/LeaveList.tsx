@@ -3,7 +3,7 @@ import { Check, X, Clock, Calendar, FileText, Trash2, CheckCircle2, XCircle, Ale
 import { useUpdateLeaveStatus, useDeleteLeave } from '../hooks/useLeaveMutations';
 import { showConfirmDialog, enterpriseSwal } from '@/utils/alert';
 import EmptyState from '@/components/common/EmptyState';
-import { getInitial } from '../../PersonnelSystem/utils/personnelUtils';
+import UserAvatar from '@/components/common/UserAvatar';
 import { useAuthStore } from '@/store/authStore';
 
 interface LeaveListProps {
@@ -163,13 +163,12 @@ export default function LeaveList({ leaves, isAdmin }: LeaveListProps) {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             {isAdmin ? (
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
-                  {leave.users?.avatar_url ? (
-                    <img src={leave.users.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
-                  ) : (
-                    getInitial(leave.users?.ic_name || '')
-                  )}
-                </div>
+                <UserAvatar
+                  src={leave.users?.avatar_url}
+                  name={leave.users?.ic_name}
+                  alt="Avatar"
+                  className="w-10 h-10 rounded-lg bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center justify-center font-bold text-xs overflow-hidden shrink-0"
+                />
                 <div className="min-w-0">
                   <div className="font-bold text-xs text-slate-900 truncate">
                     {leave.users?.ic_name || 'ไม่ทราบชื่อ'}

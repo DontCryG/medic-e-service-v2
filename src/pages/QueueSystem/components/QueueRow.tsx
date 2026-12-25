@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { Check, X } from 'lucide-react';
+import UserAvatar from '@/components/common/UserAvatar';
 import type { QueueUser, QueueStatusType } from '../types';
 import { useQueueMutations } from '../hooks/useQueueMutations';
 
@@ -92,13 +93,12 @@ export function QueueRow({
       {/* 1. Doctor Name & Avatar */}
       <td className="p-4 align-middle w-[30%]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-sm border border-purple-200/60 shrink-0 shadow-sm overflow-hidden">
-            {user.avatar_url ? (
-              <img src={user.avatar_url} alt="" className="w-full h-full object-cover" />
-            ) : (
-              user.ic_name.charAt(0)
-            )}
-          </div>
+          <UserAvatar
+            src={user.avatar_url}
+            name={user.ic_name}
+            fallbackInitial="?"
+            className="w-10 h-10 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-sm border border-purple-200/60 shrink-0 shadow-sm overflow-hidden"
+          />
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
             <span className={`font-bold text-sm tracking-tight ${currentStatus === 'unavailable' ? 'line-through decoration-rose-500 decoration-2 text-rose-400 italic' : 'text-slate-900'}`}>
               {user.ic_name}
