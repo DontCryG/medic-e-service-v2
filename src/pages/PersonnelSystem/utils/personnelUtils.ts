@@ -3,6 +3,55 @@ export interface SalaryRate {
   rank?: number;
 }
 
+export interface RoleOption {
+  value: string;
+  label: string;
+}
+
+export const ACTIVE_STAFF_ROLE_OPTIONS: RoleOption[] = [
+  { value: 'medic', label: 'Medic (เจ้าหน้าที่แพทย์)' },
+  { value: 'management', label: 'Management (ฝ่ายบริหาร)' },
+  { value: 'co-director', label: 'Co-Director (ผู้ช่วยผู้อำนวยการ)' },
+  { value: 'deputy_director', label: 'Deputy Director (รองผู้อำนวยการ)' },
+  { value: 'director', label: 'Director (ผู้อำนวยการ)' },
+  { value: 'admin', label: 'Admin (ผู้ดูแลระบบ)' },
+];
+
+export const ALL_ROLE_OPTIONS: RoleOption[] = [
+  { value: 'user', label: 'User (บุคคลทั่วไป / รออนุมัติ)' },
+  ...ACTIVE_STAFF_ROLE_OPTIONS,
+  { value: 'resigned', label: 'Resigned (ลาออก/พ้นสภาพ)' },
+];
+
+const ROLE_LABELS: Record<string, string> = {
+  user: 'User (รออนุมัติ)',
+  medic: 'Medic (เจ้าหน้าที่แพทย์)',
+  management: 'Management (ฝ่ายบริหาร)',
+  'co-director': 'Co-Director (ผู้ช่วยผู้อำนวยการ)',
+  deputy_director: 'Deputy Director (รองผู้อำนวยการ)',
+  director: 'Director (ผู้อำนวยการ)',
+  admin: 'Admin (ผู้ดูแลระบบ)',
+  superadmin: 'Superadmin',
+  resigned: 'Resigned (ลาออก/พ้นสภาพ)',
+};
+
+export const getRoleDisplayLabel = (role: string | null | undefined): string => {
+  if (!role) return '-';
+  const normalized = role.trim().toLowerCase();
+  return ROLE_LABELS[normalized] ?? role;
+};
+
+export const formatPersonnelDateTime = (iso: string | null | undefined): string => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('th-TH', {
+    timeZone: 'Asia/Bangkok',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+};
+
 export const getPositionRank = (position: string | undefined | null, salaryRates: SalaryRate[] = []): number => {
   if (!position) return 99;
   const cleanPosition = position.replace(' (พ้นสภาพ)', '').trim();

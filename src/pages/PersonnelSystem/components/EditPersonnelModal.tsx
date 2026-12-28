@@ -9,10 +9,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { ALL_ROLE_OPTIONS } from '../utils/personnelUtils';
 
 const editSchema = z.object({
   role: z.string().min(1, 'กรุณาเลือกบทบาท'),
   position_id: z.string().optional().nullable(),
+  reason: z.string().trim().max(500, 'หมายเหตุต้องไม่เกิน 500 ตัวอักษร').optional(),
 });
 
 type EditFormValues = z.infer<typeof editSchema>;
@@ -32,11 +34,12 @@ export default function EditPersonnelModal({
   const [isSaving, setIsSaving] = useState(false);
   useEscapeKey(onClose);
 
-  const { control, handleSubmit, watch } = useForm<EditFormValues>({
+  const { control, register, handleSubmit, watch, formState: { errors } } = useForm<EditFormValues>({
     resolver: zodResolver(editSchema),
     defaultValues: {
       role: user.role || 'user',
-      position_id: user.position_id || ''
+      position_id: user.position_id || '',
+      reason: ''
     }
   });
 
@@ -49,10 +52,12 @@ export default function EditPersonnelModal({
         target_discord_id: user.discord_id,
         role: data.role,
         position_id: data.position_id || null,
+        reason: data.reason?.trim() || null,
       });
 
       showToastSuccess('บันทึกข้อมูลบุคลากรสำเร็จ');
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
       onSuccess();
     } catch (error: any) {
       showToastError('เกิดข้อผิดพลาด: ' + error.message);
@@ -108,16 +113,7 @@ export default function EditPersonnelModal({
                 <SmartSelect
                   value={field.value}
                   onChange={field.onChange}
-                  options={[
-                    { value: 'user', label: 'User (บุคคลทั่วไป / รออนุมัติ)' },
-                    { value: 'medic', label: 'Medic (เจ้าหน้าที่แพทย์)' },
-                    { value: 'management', label: 'Management (ฝ่ายบริหาร)' },
-                    { value: 'co-director', label: 'Co-Director (ผู้ช่วยผู้อำนวยการ)' },
-                    { value: 'deputy_director', label: 'Deputy Director (รองผู้อำนวยการ)' },
-                    { value: 'director', label: 'Director (ผู้อำนวยการ)' },
-                    { value: 'admin', label: 'Admin (ผู้ดูแลระบบ)' },
-                    { value: 'resigned', label: 'Resigned (ลาออก/พ้นสภาพ)' }
-                  ]}
+                  options={ALL_ROLE_OPTIONS}
                 />
               )}
             />
@@ -141,6 +137,25 @@ export default function EditPersonnelModal({
                 />
               )}
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              เหตุผล / หมายเหตุ (บันทึกลงประวัติ)
+            </label>
+            <input
+              type="text"
+              {...register('reason')}
+              placeholder={
+                selectedRole === 'resigned'
+                  ? 'ระบุเหตุผลการพ้นสภาพ / ลาออก...'
+                  : 'เช่น ปรับตำแหน่งตามมติผู้บริหาร'
+              }
+              className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-xs bg-slate-50/60 focus:bg-white text-slate-800 outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/10 transition-all font-medium"
+            />
+            {errors.reason && (
+              <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.reason.message}</span>
+            )}
           </div>
 
           {(selectedRole === 'user' || selectedRole === 'resigned') && (

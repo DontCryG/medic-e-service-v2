@@ -261,6 +261,9 @@ export function initGlobalRealtimeChannels(queryClient: QueryClient): Promise<vo
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => {
           invalidate(['notifications']);
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'personnel_history' }, () => {
+          invalidate(['personnel_history']);
+        })
         .subscribe((status) => {
           if (!isTearingDown && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
             scheduleReconnect(queryClient);

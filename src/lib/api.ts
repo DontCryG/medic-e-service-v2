@@ -57,6 +57,17 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
+    requestRehire: async (payload: {
+      ic_name: string;
+      ic_phone: string;
+      avatar_url?: string | null;
+      reason: string;
+    }) => {
+      return request('/api/profile/request-rehire', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
     update: async (payload: { ic_name: string; ic_phone: string; avatar_url?: string | null }) => {
       return request('/api/profile/update', {
         method: 'POST',
@@ -205,7 +216,50 @@ export const api = {
   },
 
   admin: {
-    updateUser: async (payload: { target_discord_id: string; role: string; position_id?: string | null }) => {
+    approveUser: async (payload: {
+      target_discord_id: string;
+      role: string;
+      position_id?: string | null;
+      reason?: string | null;
+    }) => {
+      return request('/api/admin/user/approve', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    rejectRegistration: async (payload: { target_discord_id: string; reason?: string | null }) => {
+      return request('/api/admin/user/reject-registration', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    rehireUser: async (payload: {
+      target_discord_id: string;
+      role: string;
+      position_id?: string | null;
+      reason?: string | null;
+    }) => {
+      return request('/api/admin/user/rehire', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    rejectRehire: async (payload: { target_discord_id: string; reason?: string | null }) => {
+      return request('/api/admin/user/reject-rehire', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateUser: async (payload: {
+      target_discord_id: string;
+      role: string;
+      position_id?: string | null;
+      reason?: string | null;
+    }) => {
       return request('/api/admin/user/update', {
         method: 'POST',
         body: JSON.stringify(payload),

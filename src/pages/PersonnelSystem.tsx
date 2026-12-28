@@ -11,6 +11,8 @@ import { isAdmin } from '@/utils/permissions';
 
 const EditPersonnelModal = lazy(() => import('./PersonnelSystem/components/EditPersonnelModal'));
 const AddDutyModal = lazy(() => import('./PersonnelSystem/components/AddDutyModal'));
+const ApproveRehireModal = lazy(() => import('./PersonnelSystem/components/ApproveRehireModal'));
+const PersonnelHistoryModal = lazy(() => import('./PersonnelSystem/components/PersonnelHistoryModal'));
 import { useUsers } from '../hooks/useUsers';
 import { usePositions } from '../hooks/usePositions';
 import { useDebounce } from '../hooks/useDebounce';
@@ -24,40 +26,52 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
 
   const { data: usersData, isLoading: loadingUsers } = useUsers();
   const { data: positionsData, isLoading: loadingPositions } = usePositions();
-  
+
   const loading = loadingUsers || loadingPositions;
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
   const [filterRole, setFilterRole] = useState('all');
-  
+
   // Modal states
   const [editingUser, setEditingUser] = useState<any>(null);
   const [addingDutyUser, setAddingDutyUser] = useState<any>(null);
+  const [approvalModal, setApprovalModal] = useState<{ mode: 'approve' | 'rehire'; user: any } | null>(null);
+  const [historyUser, setHistoryUser] = useState<any>(null);
 
-  const { users } = useMemo(() => {
+  const { users, pendingRegistrations, pendingRehires } = useMemo(() => {
     if (!usersData?.raw) {
-      return { users: [] };
+      return { users: [], pendingRegistrations: [], pendingRehires: [] };
     }
     const sortedData = [...usersData.raw].sort((a, b) => {
-      const rankA = a.positions?.rank??99;
-      const rankB = b.positions?.rank??99;
+      const rankA = a.positions?.rank ?? 99;
+      const rankB = b.positions?.rank ?? 99;
       if (rankA !== rankB) return rankA - rankB;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
-    
-    return { users: sortedData };
+
+    const pendingNew = sortedData.filter((u) => u.role === 'user');
+    const pendingRet = sortedData
+      .filter((u) => u.role === 'resigned' && Boolean(u.rehire_requested_at))
+      .sort(
+        (a, b) =>
+          new Date(b.rehire_requested_at || 0).getTime() -
+          new Date(a.rehire_requested_at || 0).getTime()
+      );
+
+    return { users: sortedData, pendingRegistrations: pendingNew, pendingRehires: pendingRet };
   }, [usersData]);
 
   const availablePositions = useMemo(() => {
     return positionsData || [];
   }, [positionsData]);
 
-  const filteredUsers = users.filter(user => {
+  const filteredUsers = users.filter((user) => {
     const q = debouncedSearchQuery.toLowerCase();
-    const matchesSearch = (user.ic_name || '').toLowerCase().includes(q) || 
-                          (user.discord_id || '').toLowerCase().includes(q) ||
-                          (user.ic_phone || '').toLowerCase().includes(q);
-                          
+    const matchesSearch =
+      (user.ic_name || '').toLowerCase().includes(q) ||
+      (user.discord_id || '').toLowerCase().includes(q) ||
+      (user.ic_phone || '').toLowerCase().includes(q);
+
     let matchesRole = true;
     if (filterRole === 'admin') {
       matchesRole = isAdmin(user.role);
@@ -65,12 +79,66 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
       matchesRole = user.role === 'medic';
     } else if (filterRole === 'user') {
       matchesRole = user.role === 'user';
+    } else if (filterRole === 'rehire_pending') {
+      matchesRole = user.role === 'resigned' && Boolean(user.rehire_requested_at);
     } else if (filterRole === 'resigned') {
       matchesRole = user.role === 'resigned';
     }
-    
+
     return matchesSearch && matchesRole;
   });
+
+  const handleRejectRegistration = async (user: any) => {
+    const result = await showConfirmDialog({
+      title: 'ปฏิเสธคำขอลงทะเบียน?',
+      html: `ต้องการปฏิเสธและลบคำขอของ <b>${escapeHtml(user.ic_name || '')}</b> ใช่หรือไม่?<br/><span class="text-slate-400 text-xs mt-1 block">(ระบบจะบันทึกประวัติการปฏิเสธไว้และนำรายชื่อนี้ออกจากคิวรออนุมัติ)</span>`,
+      icon: 'warning',
+      input: 'text',
+      inputPlaceholder: 'ระบุเหตุผล (ไม่บังคับ)...',
+      confirmButtonColor: '#e11d48',
+      confirmButtonText: 'ปฏิเสธคำขอ',
+    });
+
+    if (result.isConfirmed) {
+      try {
+        await api.admin.rejectRegistration({
+          target_discord_id: user.discord_id,
+          reason: typeof result.value === 'string' ? result.value.trim() || null : null,
+        });
+        showToastSuccess('ปฏิเสธคำขอลงทะเบียนเรียบร้อยแล้ว');
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
+      } catch (error: any) {
+        showToastError('เกิดข้อผิดพลาด: ' + (error?.message || 'ไม่สามารถดำเนินการได้'));
+      }
+    }
+  };
+
+  const handleRejectRehire = async (user: any) => {
+    const result = await showConfirmDialog({
+      title: 'ปฏิเสธคำขอขอกลับเข้าทำงาน?',
+      html: `ต้องการปฏิเสธคำขอขอกลับเข้าทำงานของ <b>${escapeHtml(user.ic_name || '')}</b> ใช่หรือไม่?<br/><span class="text-slate-400 text-xs mt-1 block">(บัญชีจะยังคงสถานะพ้นสภาพและบันทึกเหตุผลลงประวัติถาวร)</span>`,
+      icon: 'warning',
+      input: 'text',
+      inputPlaceholder: 'ระบุเหตุผล (ไม่บังคับ)...',
+      confirmButtonColor: '#e11d48',
+      confirmButtonText: 'ปฏิเสธคำขอ',
+    });
+
+    if (result.isConfirmed) {
+      try {
+        await api.admin.rejectRehire({
+          target_discord_id: user.discord_id,
+          reason: typeof result.value === 'string' ? result.value.trim() || null : null,
+        });
+        showToastSuccess('ปฏิเสธคำขอขอกลับเข้าทำงานเรียบร้อยแล้ว');
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
+      } catch (error: any) {
+        showToastError('เกิดข้อผิดพลาด: ' + (error?.message || 'ไม่สามารถดำเนินการได้'));
+      }
+    }
+  };
 
   const handleDeleteUser = async (user: any) => {
     const result = await showConfirmDialog({
@@ -78,7 +146,7 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
       html: `คุณต้องการลบข้อมูลของ <b>${escapeHtml(user.ic_name || '')}</b> ใช่หรือไม่?<br/><span class="text-rose-500 text-xs mt-1 block">(การกระทำนี้ไม่สามารถกู้คืนได้ ข้อมูลประวัติและบัญชีจะถูกลบออกจากระบบ)</span>`,
       icon: 'warning',
       confirmButtonColor: '#ef4444',
-      confirmButtonText: 'ลบข้อมูล'
+      confirmButtonText: 'ลบข้อมูล',
     });
 
     if (result.isConfirmed) {
@@ -96,28 +164,58 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
     <div className="w-full max-w-[1400px] mx-auto flex flex-col gap-6 animate-in fade-in duration-200">
       <PageHeader
         title="ระบบจัดการบุคลากร (Personnel System)"
-        subtitle="บริหารจัดการรายชื่อแพทย์ ตำแหน่งหน้าที่ สิทธิ์การเข้าถึง และการปรับสถานะ"
+        subtitle="บริหารจัดการรายชื่อแพทย์ อนุมัติผู้สมัครใหม่ รับกลับเข้าทำงาน และตรวจสอบประวัติการลาออก"
         icon={<Users size={18} />}
         iconTheme="orange"
         badge={{ label: 'ระบบจัดการ (Admin Only)', variant: 'admin' }}
       />
 
-      <PersonnelTable 
+      <PersonnelTable
         profile={profile}
         filteredUsers={filteredUsers as any}
+        pendingRegistrations={pendingRegistrations as any}
+        pendingRehires={pendingRehires as any}
         loading={loading}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         filterRole={filterRole}
         setFilterRole={setFilterRole}
+        onApproveClick={(u) => setApprovalModal({ mode: 'approve', user: u })}
+        onRejectRegistration={handleRejectRegistration}
+        onRehireClick={(u) => setApprovalModal({ mode: 'rehire', user: u })}
+        onRejectRehire={handleRejectRehire}
+        onHistoryClick={setHistoryUser}
         onEditClick={setEditingUser}
         onAddDutyClick={setAddingDutyUser}
         onDeleteUser={handleDeleteUser}
       />
 
+      {approvalModal && (
+        <Suspense fallback={null}>
+          <ApproveRehireModal
+            mode={approvalModal.mode}
+            user={approvalModal.user}
+            availablePositions={availablePositions}
+            onClose={() => setApprovalModal(null)}
+            onSuccess={() => setApprovalModal(null)}
+          />
+        </Suspense>
+      )}
+
+      {historyUser && (
+        <Suspense fallback={null}>
+          <PersonnelHistoryModal
+            user={historyUser}
+            onClose={() => setHistoryUser(null)}
+            onApproveClick={(u) => setApprovalModal({ mode: 'approve', user: u })}
+            onRehireClick={(u) => setApprovalModal({ mode: 'rehire', user: u })}
+          />
+        </Suspense>
+      )}
+
       {editingUser && (
         <Suspense fallback={null}>
-          <EditPersonnelModal 
+          <EditPersonnelModal
             user={editingUser}
             availablePositions={availablePositions}
             onClose={() => setEditingUser(null)}
@@ -130,7 +228,7 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
 
       {addingDutyUser && (
         <Suspense fallback={null}>
-          <AddDutyModal 
+          <AddDutyModal
             user={addingDutyUser}
             onClose={() => setAddingDutyUser(null)}
             onSuccess={() => {
