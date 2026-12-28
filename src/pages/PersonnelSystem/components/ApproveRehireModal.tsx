@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, UserCheck, RotateCcw, MessageSquareQuote } from 'lucide-react';
+import { X, UserCheck, RotateCcw, MessageSquareQuote, Info } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,7 +9,11 @@ import SmartSelect from '@/components/common/SmartSelect';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
 import { api } from '@/lib/api';
 import { showToastSuccess, showToastError } from '@/utils/alert';
-import { ACTIVE_STAFF_ROLE_OPTIONS, formatPersonnelDateTime } from '../utils/personnelUtils';
+import {
+  ACTIVE_STAFF_ROLE_OPTIONS,
+  formatPersonnelDateTime,
+  invalidateAfterRehire,
+} from '../utils/personnelUtils';
 
 const approveRehireSchema = z.object({
   role: z.string().min(1, 'กรุณาเลือกบทบาท'),
@@ -65,13 +69,14 @@ export default function ApproveRehireModal({
       };
       if (isRehire) {
         await api.admin.rehireUser(payload);
-        showToastSuccess('รับบุคลากรกลับเข้าทำงานสำเร็จ');
+        invalidateAfterRehire(queryClient, user.discord_id);
+        showToastSuccess('รับบุคลากรกลับเข้าทำงานและรีเซ็ตประวัติงานเดิมสำเร็จ');
       } else {
         await api.admin.approveUser(payload);
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
         showToastSuccess('อนุมัติผู้สมัครบุคลากรใหม่สำเร็จ');
       }
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
       onSuccess();
     } catch (error: any) {
       showToastError('เกิดข้อผิดพลาด: ' + (error?.message || 'ไม่สามารถดำเนินการได้'));
@@ -205,6 +210,15 @@ export default function ApproveRehireModal({
               <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.reason.message}</span>
             )}
           </div>
+
+          {isRehire && (
+            <div className="flex gap-2.5 items-start text-teal-800 text-xs bg-teal-50/80 p-3 rounded-xl border border-teal-200/70 leading-relaxed font-medium">
+              <Info size={16} className="shrink-0 mt-0.5 text-teal-600" />
+              <span>
+                <strong>รีเซ็ตประวัติอัตโนมัติ:</strong> เมื่อรับกลับเข้าทำงาน ระบบจะล้างประวัติการทำงานเดิมทั้งหมด (เวลาเข้า-ออกเวร, ประวัติรันคิว, ใบลาเก่า, แจ้งเตือน และคิว) เพื่อเริ่มนับใหม่ โดยยังเก็บประวัติการลาออก/รับกลับไว้
+              </span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
             <button

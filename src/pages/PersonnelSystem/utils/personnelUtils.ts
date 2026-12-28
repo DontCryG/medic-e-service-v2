@@ -1,3 +1,5 @@
+import type { QueryClient } from '@tanstack/react-query';
+
 export interface SalaryRate {
   position_name: string;
   rank?: number;
@@ -60,3 +62,15 @@ export const getPositionRank = (position: string | undefined | null, salaryRates
 };
 
 export const getInitial = (name: string | undefined | null): string => name ? name.charAt(0).toUpperCase() : '?';
+
+export function invalidateAfterRehire(queryClient: QueryClient, discordId: string) {
+  queryClient.invalidateQueries({ queryKey: ['users'] });
+  queryClient.invalidateQueries({ queryKey: ['personnel_history', discordId] });
+  queryClient.invalidateQueries({ queryKey: ['duty'] });
+  queryClient.invalidateQueries({ queryKey: ['leaves'] });
+  queryClient.invalidateQueries({ queryKey: ['queue_users'] });
+  queryClient.invalidateQueries({ queryKey: ['queue_manager_history'] });
+  queryClient.invalidateQueries({ queryKey: ['salary'] });
+  queryClient.invalidateQueries({ queryKey: ['analytics'] });
+  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+}

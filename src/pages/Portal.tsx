@@ -338,6 +338,9 @@ export default function Portal() {
             <form onSubmit={handleSubmitRehire(handleRequestRehire)} className="space-y-3.5">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
                 บัญชีของคุณเคยพ้นสภาพบุคลากรแล้ว หากต้องการกลับมาปฏิบัติหน้าที่ สามารถกรอกเหตุผลเพื่อส่งคำขอให้ผู้อำนวยการพิจารณาได้
+                <span className="block text-[11px] text-slate-500 mt-1">
+                  * เมื่อได้รับการรับกลับเข้าทำงาน ประวัติเวลาเวร คิว และใบลาเดิมจะถูกรีเซ็ตเพื่อเริ่มนับใหม่ทั้งหมด
+                </span>
               </div>
 
               <div>

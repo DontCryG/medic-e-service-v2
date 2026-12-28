@@ -9,7 +9,8 @@ use crate::auth::{is_active_staff_role, is_valid_role, normalize_role, AuthUser}
 use crate::db::eq;
 use crate::error::{ok, ApiResult, AppError};
 use crate::services::personnel_history::{
-    classify_admin_update, notify_user, record_history, resolve_position_name, PersonnelHistoryEntry,
+    classify_admin_update, notify_user, record_history, reset_user_operational_history,
+    resolve_position_name, should_reset_on_transition, PersonnelHistoryEntry,
 };
 use crate::state::AppState;
 
@@ -166,6 +167,12 @@ async fn transition_user_to_active_staff(
         .await?;
     st.auth_cache.invalidate_discord_id(target_id).await;
 
+    let reset_summary = if should_reset_on_transition(Some(history_event)) {
+        Some(reset_user_operational_history(&st.db, target_id).await?)
+    } else {
+        None
+    };
+
     let clean_reason = payload
         .reason
         .as_deref()
@@ -213,6 +220,7 @@ async fn transition_user_to_active_staff(
             "position_id": new_position_id,
             "position_name": new_position_name,
             "reason": clean_reason,
+            "reset_summary": reset_summary,
         })),
     )
     .await;
@@ -476,17 +484,25 @@ pub async fn update_user(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    if let Some(event_type) = classify_admin_update(
+    let event_type = classify_admin_update(
         &existing_role,
         &new_role,
         existing.position_id.as_deref(),
         new_position_id.as_deref(),
-    ) {
+    );
+
+    let reset_summary = if should_reset_on_transition(event_type) {
+        Some(reset_user_operational_history(&st.db, target_id).await?)
+    } else {
+        None
+    };
+
+    if let Some(event_type) = event_type {
         let prev_position_name =
             resolve_position_name(&st.db, existing.position_id.as_deref()).await;
         let fallback_reason = match event_type {
             "resigned" => Some("แอดมินปรับสถานะเป็นพ้นสภาพ"),
-            "rehired" => Some("แอดมินรับกลับเข้าทำงาน"),
+            "rehired" => Some("แอดมินรับกลับเข้าทำงาน (รีเซ็ตประวัติการทำงานเดิมทั้งหมด)"),
             "approved" => Some("แอดมินอนุมัติสิทธิ์เข้าทำงาน"),
             _ => None,
         };
@@ -508,6 +524,18 @@ pub async fn update_user(
             },
         )
         .await?;
+
+        if event_type == "rehired" {
+            notify_user(
+                &st.db,
+                target_id,
+                "อนุมัติรับกลับเข้าทำงานแล้ว",
+                "คำขอรับกลับเข้าทำงานของคุณได้รับการอนุมัติแล้ว ยินดีต้อนรับกลับมาปฏิบัติงานครับ",
+                "personnel_status",
+                "/dashboard",
+            )
+            .await;
+        }
     }
 
     crate::services::audit::log_action(
@@ -517,7 +545,12 @@ pub async fn update_user(
         "USER_UPDATE",
         "user",
         Some(target_id),
-        Some(&json!({ "role": new_role, "position_id": new_position_id, "reason": clean_reason })),
+        Some(&json!({
+            "role": new_role,
+            "position_id": new_position_id,
+            "reason": clean_reason,
+            "reset_summary": reset_summary,
+        })),
     )
     .await;
 
@@ -549,19 +582,9 @@ pub async fn delete_user(
     let target_role = existing.role.as_deref().unwrap_or("");
     can_delete_user(&user.discord_id, &user.role, target_id, target_role)?;
 
-    // 1. Delete optional legacy child tables first (ignore missing tables on fresh schemas)
-    st.db.delete_minimal_if_exists("accounting_logs", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal_if_exists("inventory_logs", &[("discord_id", eq(target_id))]).await?;
-    // 2. Delete core child references across active system tables
+    // 1. Delete operational records & permanent personnel_history before deleting user
     st.db.delete_minimal_if_exists("personnel_history", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("queue_status", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("duty_logs", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("queue_manager_logs", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("leave_requests", &[("discord_id", eq(target_id))]).await?;
-    st.db.delete_minimal("notifications", &[("discord_id", eq(target_id))]).await?;
-    if let Err(e) = crate::services::manager::release_managers_if_below_minimum(&st.db).await {
-        tracing::warn!("failed to check minimum on-duty doctors after user deletion: {e:?}");
-    }
+    reset_user_operational_history(&st.db, target_id).await?;
 
     // 2. Delete user record from users table
     let deleted = st.db.delete("users", &[("discord_id", eq(target_id))]).await?;

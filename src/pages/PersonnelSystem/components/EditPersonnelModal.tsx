@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, ShieldAlert, UserCog } from 'lucide-react';
+import { X, ShieldAlert, UserCog, Info } from 'lucide-react';
 import UserAvatar from '@/components/common/UserAvatar';
 import SmartSelect from '../../../components/common/SmartSelect';
 import { useEscapeKey } from '@/hooks/useEscapeKey';
@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ALL_ROLE_OPTIONS } from '../utils/personnelUtils';
+import { ALL_ROLE_OPTIONS, invalidateAfterRehire } from '../utils/personnelUtils';
 
 const editSchema = z.object({
   role: z.string().min(1, 'กรุณาเลือกบทบาท'),
@@ -44,6 +44,8 @@ export default function EditPersonnelModal({
   });
 
   const selectedRole = watch('role');
+  const isRehireTransition =
+    user.role === 'resigned' && selectedRole !== 'resigned' && selectedRole !== 'user';
 
   const onSubmit = async (data: EditFormValues) => {
     setIsSaving(true);
@@ -55,9 +57,14 @@ export default function EditPersonnelModal({
         reason: data.reason?.trim() || null,
       });
 
-      showToastSuccess('บันทึกข้อมูลบุคลากรสำเร็จ');
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
+      if (isRehireTransition) {
+        invalidateAfterRehire(queryClient, user.discord_id);
+        showToastSuccess('รับกลับเข้าทำงานและรีเซ็ตประวัติการทำงานเดิมสำเร็จ');
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
+        showToastSuccess('บันทึกข้อมูลบุคลากรสำเร็จ');
+      }
       onSuccess();
     } catch (error: any) {
       showToastError('เกิดข้อผิดพลาด: ' + error.message);
@@ -157,6 +164,15 @@ export default function EditPersonnelModal({
               <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.reason.message}</span>
             )}
           </div>
+
+          {isRehireTransition && (
+            <div className="flex gap-2.5 items-start text-teal-800 text-xs bg-teal-50/80 p-3 rounded-xl border border-teal-200/70 leading-relaxed font-medium">
+              <Info size={16} className="shrink-0 mt-0.5 text-teal-600" />
+              <span>
+                <strong>รีเซ็ตประวัติอัตโนมัติ:</strong> การเปลี่ยนสถานะจากพ้นสภาพกลับเป็นบุคลากร ระบบจะล้างประวัติการทำงานเดิมทั้งหมด (เวลาเวร, คิว, ใบลาเก่า, แจ้งเตือน) เพื่อเริ่มนับใหม่ โดยยังเก็บประวัติการลาออก/รับกลับไว้
+              </span>
+            </div>
+          )}
 
           {(selectedRole === 'user' || selectedRole === 'resigned') && (
             <div className="flex gap-2.5 items-start text-rose-700 text-xs bg-rose-50/80 p-3 rounded-xl border border-rose-200/60 leading-relaxed font-medium">

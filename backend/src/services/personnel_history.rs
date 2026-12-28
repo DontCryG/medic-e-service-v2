@@ -1,5 +1,5 @@
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::{is_active_staff_role, normalize_role, ADMIN_ROLES};
@@ -150,6 +150,65 @@ pub fn classify_admin_update(
     None
 }
 
+pub fn should_reset_on_transition(event_type: Option<&str>) -> bool {
+    event_type == Some("rehired")
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct OperationalResetSummary {
+    pub duty_logs_deleted: usize,
+    pub queue_manager_logs_deleted: usize,
+    pub leave_requests_deleted: usize,
+    pub notifications_deleted: usize,
+    pub queue_status_deleted: usize,
+    pub accounting_logs_deleted: usize,
+    pub inventory_logs_deleted: usize,
+}
+
+/// Clears all operational work records for a staff member (duty shifts, queue,
+/// queue-manager logs, leave requests, notifications, and legacy logs) while
+/// preserving `personnel_history` and the `users` account.
+pub async fn reset_user_operational_history(
+    db: &Db,
+    target_id: &str,
+) -> Result<OperationalResetSummary, AppError> {
+    let accounting_logs_deleted = db
+        .delete_minimal_if_exists("accounting_logs", &[("discord_id", eq(target_id))])
+        .await?;
+    let inventory_logs_deleted = db
+        .delete_minimal_if_exists("inventory_logs", &[("discord_id", eq(target_id))])
+        .await?;
+    let queue_status_deleted = db
+        .delete_minimal("queue_status", &[("discord_id", eq(target_id))])
+        .await?;
+    let duty_logs_deleted = db
+        .delete_minimal("duty_logs", &[("discord_id", eq(target_id))])
+        .await?;
+    let queue_manager_logs_deleted = db
+        .delete_minimal("queue_manager_logs", &[("discord_id", eq(target_id))])
+        .await?;
+    let leave_requests_deleted = db
+        .delete_minimal("leave_requests", &[("discord_id", eq(target_id))])
+        .await?;
+    let notifications_deleted = db
+        .delete_minimal("notifications", &[("discord_id", eq(target_id))])
+        .await?;
+
+    if let Err(e) = crate::services::manager::release_managers_if_below_minimum(db).await {
+        tracing::warn!("failed to check minimum on-duty doctors after user reset: {e:?}");
+    }
+
+    Ok(OperationalResetSummary {
+        duty_logs_deleted,
+        queue_manager_logs_deleted,
+        leave_requests_deleted,
+        notifications_deleted,
+        queue_status_deleted,
+        accounting_logs_deleted,
+        inventory_logs_deleted,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +243,14 @@ mod tests {
             classify_admin_update("resigned", "resigned", None, None),
             None
         );
+    }
+
+    #[test]
+    fn operational_reset_only_triggers_on_rehire() {
+        assert!(should_reset_on_transition(Some("rehired")));
+        assert!(!should_reset_on_transition(Some("approved")));
+        assert!(!should_reset_on_transition(Some("resigned")));
+        assert!(!should_reset_on_transition(Some("role_changed")));
+        assert!(!should_reset_on_transition(None));
     }
 }
