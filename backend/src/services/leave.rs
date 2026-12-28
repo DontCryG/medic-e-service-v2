@@ -8,6 +8,9 @@ use crate::duty_logic::{bangkok_date_key, parse_bangkok_range, ts, MAX_REPORT_RA
 use crate::error::AppError;
 use crate::services::audit::log_action;
 use crate::services::discord::notify_leave_event;
+use crate::services::personnel_history::{
+    notify_admins, record_history, resolve_position_name, PersonnelHistoryEntry,
+};
 use crate::state::AppState;
 
 pub fn is_valid_leave_type(leave_type: &str) -> bool {
@@ -100,37 +103,15 @@ pub async fn submit_leave(
         "resign" => "ลาออก",
         _ => "ลากิจ",
     };
-    #[derive(Deserialize)]
-    struct AdminRow {
-        discord_id: String,
-    }
-    let admin_roles_filter = format!("in.({})", crate::auth::ADMIN_ROLES.join(","));
-    if let Ok(admins) = st
-        .db
-        .select::<AdminRow>(
-            "users",
-            &[("select", "discord_id".into()), ("role", admin_roles_filter)],
-        )
-        .await
-    {
-        let notif_rows: Vec<serde_json::Value> = admins
-            .into_iter()
-            .filter(|a| a.discord_id != discord_id)
-            .map(|a| {
-                json!({
-                    "discord_id": a.discord_id,
-                    "title": "ใบลาใหม่ (รออนุมัติ)",
-                    "message": format!("คุณ {user_name} ยื่นใบลา{leave_label} เหตุผล: {reason}"),
-                    "type": "leave_request",
-                    "link": "/leave",
-                    "created_at": ts(now)
-                })
-            })
-            .collect();
-        if !notif_rows.is_empty() {
-            let _ = st.db.insert("notifications", &serde_json::Value::Array(notif_rows)).await;
-        }
-    }
+    notify_admins(
+        &st.db,
+        Some(discord_id),
+        "ใบลาใหม่ (รออนุมัติ)",
+        &format!("คุณ {user_name} ยื่นใบลา{leave_label} เหตุผล: {reason}"),
+        "leave_request",
+        "/leave",
+    )
+    .await;
 
     // 3. Discord Webhook Notification
     notify_leave_event(
@@ -209,14 +190,66 @@ pub async fn review_leave(
 
     // Revoke active role immediately when a resignation request is approved
     if new_status == "approved" && leave.leave_type == "resign" {
+        #[derive(Deserialize)]
+        struct UserSnapshotRow {
+            role: Option<String>,
+            position_id: Option<String>,
+        }
+        let user_rows: Vec<UserSnapshotRow> = st
+            .db
+            .select(
+                "users",
+                &[
+                    ("select", "role,position_id".into()),
+                    ("discord_id", db::eq(&leave.discord_id)),
+                    ("limit", "1".into()),
+                ],
+            )
+            .await
+            .unwrap_or_default();
+        let prev_role = user_rows
+            .first()
+            .and_then(|u| u.role.as_deref())
+            .map(str::to_owned);
+        let prev_pos_id = user_rows
+            .first()
+            .and_then(|u| u.position_id.as_deref())
+            .map(str::to_owned);
+        let prev_pos_name = resolve_position_name(&st.db, prev_pos_id.as_deref()).await;
+
         let resign_body = json!({
             "role": "resigned",
-            "position_id": serde_json::Value::Null
+            "position_id": serde_json::Value::Null,
+            "rehire_requested_at": serde_json::Value::Null,
+            "rehire_reason": serde_json::Value::Null,
         });
         st.db
             .update("users", &[("discord_id", db::eq(&leave.discord_id))], &resign_body)
             .await?;
         st.auth_cache.invalidate_discord_id(&leave.discord_id).await;
+
+        let combined_reason = match admin_comment.map(str::trim).filter(|c| !c.is_empty()) {
+            Some(c) => format!("{} (หมายเหตุแอดมิน: {c})", leave.reason.trim()),
+            None => leave.reason.trim().to_string(),
+        };
+        record_history(
+            &st.db,
+            PersonnelHistoryEntry {
+                discord_id: &leave.discord_id,
+                event_type: "resigned",
+                previous_role: prev_role.as_deref(),
+                new_role: Some("resigned"),
+                previous_position_id: prev_pos_id.as_deref(),
+                previous_position_name: prev_pos_name.as_deref(),
+                new_position_id: None,
+                new_position_name: None,
+                reason: Some(&combined_reason),
+                actor_discord_id: Some(admin_id),
+                actor_name: Some(admin_name),
+                source_leave_id: Some(request_id),
+            },
+        )
+        .await?;
     }
 
     // In-app notification to requester

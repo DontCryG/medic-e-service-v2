@@ -297,6 +297,80 @@ export type Database = {
         }
         Relationships: []
       }
+      personnel_history: {
+        Row: {
+          actor_discord_id: string | null
+          actor_name: string | null
+          created_at: string
+          discord_id: string
+          event_type: string
+          id: string
+          new_position_id: string | null
+          new_position_name: string | null
+          new_role: string | null
+          previous_position_id: string | null
+          previous_position_name: string | null
+          previous_role: string | null
+          reason: string | null
+          source_leave_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_discord_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          discord_id: string
+          event_type: string
+          id?: string
+          new_position_id?: string | null
+          new_position_name?: string | null
+          new_role?: string | null
+          previous_position_id?: string | null
+          previous_position_name?: string | null
+          previous_role?: string | null
+          reason?: string | null
+          source_leave_id?: string | null
+        }
+        Update: {
+          actor_discord_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          discord_id?: string
+          event_type?: string
+          id?: string
+          new_position_id?: string | null
+          new_position_name?: string | null
+          new_role?: string | null
+          previous_position_id?: string | null
+          previous_position_name?: string | null
+          previous_role?: string | null
+          reason?: string | null
+          source_leave_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "personnel_history_new_position_id_fkey"
+            columns: ["new_position_id"]
+            isOneToOne: false
+            referencedRelation: "positions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personnel_history_previous_position_id_fkey"
+            columns: ["previous_position_id"]
+            isOneToOne: false
+            referencedRelation: "positions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "personnel_history_source_leave_id_fkey"
+            columns: ["source_leave_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       positions: {
         Row: {
           created_at: string
@@ -430,6 +504,8 @@ export type Database = {
           ic_name: string
           ic_phone: string | null
           position_id: string | null
+          rehire_reason: string | null
+          rehire_requested_at: string | null
           role: string
         }
         ComputedFields: never
@@ -440,6 +516,8 @@ export type Database = {
           ic_name: string
           ic_phone?: string | null
           position_id?: string | null
+          rehire_reason?: string | null
+          rehire_requested_at?: string | null
           role?: string
         }
         Update: {
@@ -449,6 +527,8 @@ export type Database = {
           ic_name?: string
           ic_phone?: string | null
           position_id?: string | null
+          rehire_reason?: string | null
+          rehire_requested_at?: string | null
           role?: string
         }
         Relationships: [

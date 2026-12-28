@@ -7,4 +7,5 @@ pub mod discord_bot;
 pub mod duty;
 pub mod leave;
 pub mod manager;
+pub mod personnel_history;
 pub mod salary;

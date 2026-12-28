@@ -5,11 +5,14 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{is_safe_http_url, AuthUser, VerifiedDiscord};
+use crate::auth::{is_safe_http_url, normalize_role, AuthUser, VerifiedDiscord};
 use crate::db::eq;
 use crate::duty_logic::ts;
 use crate::error::{ok, ok_with, ApiResult, AppError};
 use crate::services::audit;
+use crate::services::personnel_history::{
+    notify_admins, record_history, PersonnelHistoryEntry,
+};
 use crate::state::AppState;
 
 const PROTECTED_SETTING_KEYS: &[&str] = &[
@@ -67,9 +70,22 @@ pub struct SyncAvatarReq {
 }
 
 #[derive(Deserialize)]
+pub struct RequestRehireReq {
+    pub ic_name: String,
+    pub ic_phone: String,
+    pub avatar_url: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Deserialize)]
 struct DiscordIdRow {
     #[allow(dead_code)]
     discord_id: String,
+}
+
+#[derive(Deserialize)]
+struct RehireTargetRow {
+    role: Option<String>,
 }
 
 pub async fn register_profile(
@@ -111,7 +127,143 @@ pub async fn register_profile(
         )
         .await?;
 
+    record_history(
+        &st.db,
+        PersonnelHistoryEntry {
+            discord_id: &discord.discord_id,
+            event_type: "registered",
+            previous_role: None,
+            new_role: Some("user"),
+            previous_position_id: None,
+            previous_position_name: None,
+            new_position_id: None,
+            new_position_name: None,
+            reason: Some("ลงทะเบียนเข้าสู่ระบบใหม่"),
+            actor_discord_id: Some(&discord.discord_id),
+            actor_name: Some(ic_name),
+            source_leave_id: None,
+        },
+    )
+    .await?;
+
+    notify_admins(
+        &st.db,
+        Some(&discord.discord_id),
+        "มีผู้สมัครบุคลากรใหม่รออนุมัติ",
+        &format!("{ic_name} ลงทะเบียนเข้ามาใหม่และรอการอนุมัติสิทธิ์"),
+        "new_registration",
+        "/personnel",
+    )
+    .await;
+
+    audit::log_action(
+        &st.db,
+        &discord.discord_id,
+        Some(ic_name),
+        "USER_REGISTER",
+        "user",
+        Some(&discord.discord_id),
+        None,
+    )
+    .await;
+
     Ok(ok("ลงทะเบียนบุคลากรใหม่สำเร็จ"))
+}
+
+pub async fn request_rehire(
+    State(st): State<Arc<AppState>>,
+    discord: VerifiedDiscord,
+    Json(req): Json<RequestRehireReq>,
+) -> ApiResult<()> {
+    let ic_name = req.ic_name.trim();
+    let ic_phone = req.ic_phone.trim();
+    let reason = req.reason.trim();
+    if ic_name.chars().count() < 2 || ic_name.chars().count() > 100 {
+        return Err(AppError::BadRequest("กรุณาระบุชื่อ-นามสกุล IC (2-100 ตัวอักษร)".into()));
+    }
+    if ic_phone.chars().count() < 4 || ic_phone.chars().count() > 30 {
+        return Err(AppError::BadRequest("กรุณาระบุเบอร์โทรศัพท์ IC ที่ถูกต้อง".into()));
+    }
+    if reason.chars().count() < 2 || reason.chars().count() > 1000 {
+        return Err(AppError::BadRequest("กรุณาระบุเหตุผลการขอกลับเข้าทำงาน (2-1,000 ตัวอักษร)".into()));
+    }
+    let avatar_url = validate_optional_avatar(req.avatar_url.as_deref())?;
+
+    let rows: Vec<RehireTargetRow> = st
+        .db
+        .select(
+            "users",
+            &[
+                ("select", "role".into()),
+                ("discord_id", eq(&discord.discord_id)),
+                ("limit", "1".into()),
+            ],
+        )
+        .await?;
+    let Some(existing) = rows.first() else {
+        return Err(AppError::NotFound("ไม่พบบัญชีผู้ใช้ในระบบ กรุณาลงทะเบียนใหม่".into()));
+    };
+    let current_role = normalize_role(existing.role.as_deref().unwrap_or(""));
+    if current_role != "resigned" {
+        return Err(AppError::Conflict("เฉพาะบุคลากรที่พ้นสภาพแล้วเท่านั้นจึงจะส่งคำขอขอกลับเข้าทำงานได้".into()));
+    }
+
+    let now_str = ts(Utc::now());
+    let mut update_payload = json!({
+        "ic_name": ic_name,
+        "ic_phone": ic_phone,
+        "rehire_requested_at": now_str,
+        "rehire_reason": reason,
+    });
+    if let Some(url) = avatar_url {
+        update_payload["avatar_url"] = json!(url);
+    }
+
+    st.db
+        .update("users", &[("discord_id", eq(&discord.discord_id))], &update_payload)
+        .await?;
+
+    record_history(
+        &st.db,
+        PersonnelHistoryEntry {
+            discord_id: &discord.discord_id,
+            event_type: "rehire_requested",
+            previous_role: Some("resigned"),
+            new_role: Some("resigned"),
+            previous_position_id: None,
+            previous_position_name: None,
+            new_position_id: None,
+            new_position_name: None,
+            reason: Some(reason),
+            actor_discord_id: Some(&discord.discord_id),
+            actor_name: Some(ic_name),
+            source_leave_id: None,
+        },
+    )
+    .await?;
+
+    notify_admins(
+        &st.db,
+        Some(&discord.discord_id),
+        "คำขอขอกลับเข้าทำงานใหม่",
+        &format!("{ic_name} ส่งคำขอขอกลับเข้าทำงาน: {reason}"),
+        "rehire_request",
+        "/personnel",
+    )
+    .await;
+
+    audit::log_action(
+        &st.db,
+        &discord.discord_id,
+        Some(ic_name),
+        "REHIRE_REQUEST",
+        "user",
+        Some(&discord.discord_id),
+        Some(&json!({ "reason": reason })),
+    )
+    .await;
+
+    Ok(ok("ส่งคำขอขอกลับเข้าทำงานเรียบร้อยแล้ว โปรดรอผู้อำนวยการพิจารณา"))
 }
 
 pub async fn update_profile(

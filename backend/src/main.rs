@@ -89,6 +89,7 @@ async fn main() {
         .route("/api/health", get(health::health_check))
         // Profile (self)
         .route("/api/profile/register", post(app::register_profile))
+        .route("/api/profile/request-rehire", post(app::request_rehire))
         .route("/api/profile/update", post(app::update_profile))
         .route("/api/profile/sync-avatar", post(app::sync_avatar))
         // Notifications (self)
@@ -111,6 +112,10 @@ async fn main() {
         .route("/api/queue/volunteers/update", post(queue::update_volunteer))
         .route("/api/queue/volunteers/remove", post(queue::remove_volunteer))
         // Admin Personnel, Positions, Settings, Maintenance, Groups
+        .route("/api/admin/user/approve", post(admin::approve_user))
+        .route("/api/admin/user/reject-registration", post(admin::reject_registration))
+        .route("/api/admin/user/rehire", post(admin::rehire_user))
+        .route("/api/admin/user/reject-rehire", post(admin::reject_rehire))
         .route("/api/admin/user/update", post(admin::update_user))
         .route("/api/admin/user/delete", post(admin::delete_user))
         .route("/api/admin/positions/add", post(app::add_position))
