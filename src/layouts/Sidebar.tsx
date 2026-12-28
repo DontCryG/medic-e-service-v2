@@ -16,6 +16,7 @@ import { useUiStore } from '@/store/uiStore';
 import { isAdmin } from '../utils/permissions';
 import { showConfirmDialog } from '@/utils/alert';
 import { supabase } from '../lib/supabase';
+import { usePendingPersonnelCounts } from '../hooks/useUsers';
 
 interface SidebarProps {
   isMobileMenuOpen: boolean;
@@ -27,6 +28,8 @@ interface SidebarProps {
 export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed }: SidebarProps) {
   const { user, logout } = useAuthStore();
   const openProfileModal = useUiStore((s) => s.openProfileModal);
+  const isUserAdmin = isAdmin(user?.role);
+  const { totalPendingCount } = usePendingPersonnelCounts(isUserAdmin);
 
   const handleLogout = async () => {
     const result = await showConfirmDialog({
@@ -43,7 +46,7 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
   };
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) => 
-    `no-underline flex items-center gap-2.5 px-3 py-2 mx-2.5 my-0.5 rounded-lg text-xs transition-colors ${
+    `relative no-underline flex items-center gap-2.5 px-3 py-2 mx-2.5 my-0.5 rounded-lg text-xs transition-colors ${
       isActive 
         ? 'bg-purple-50 text-purple-900 font-bold border border-purple-200/80 shadow-2xs' 
         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
@@ -124,7 +127,7 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
             {!isCollapsed && <span className="truncate">ระบบลางาน</span>}
           </NavLink>
           
-          {isAdmin(user?.role) && (
+          {isUserAdmin && (
             <>
               {!isCollapsed ? (
                 <div className="px-4 text-[10px] font-bold text-slate-400 mt-4 mb-1 tracking-wider uppercase">
@@ -134,9 +137,26 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isColla
                 <div className="h-px bg-slate-100 my-2 mx-3" />
               )}
               
-              <NavLink to="/personnel" className={navLinkClass} onClick={handleNavClick} title="ระบบจัดการบุคลากร">
+              <NavLink
+                to="/personnel"
+                className={navLinkClass}
+                onClick={handleNavClick}
+                title={totalPendingCount > 0 ? `ระบบจัดการบุคลากร (${totalPendingCount} รอดำเนินการ)` : 'ระบบจัดการบุคลากร'}
+              >
                 <Users size={17} className={isCollapsed ? '' : 'shrink-0 text-slate-500'} />
-                {!isCollapsed && <span className="truncate">จัดการบุคลากร</span>}
+                {!isCollapsed && (
+                  <>
+                    <span className="truncate flex-1">จัดการบุคลากร</span>
+                    {totalPendingCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none tabular-nums">
+                        {totalPendingCount}
+                      </span>
+                    )}
+                  </>
+                )}
+                {isCollapsed && totalPendingCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                )}
               </NavLink>
 
               <NavLink to="/salary" className={navLinkClass} onClick={handleNavClick} title="ระบบคำนวณเงินเดือน">

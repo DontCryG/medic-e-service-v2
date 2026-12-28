@@ -10,7 +10,8 @@ use crate::db::eq;
 use crate::error::{ok, ApiResult, AppError};
 use crate::services::personnel_history::{
     classify_admin_update, notify_user, record_history, reset_user_operational_history,
-    resolve_position_name, should_reset_on_transition, PersonnelHistoryEntry,
+    resolve_position_by_name, resolve_position_name, should_reset_on_transition,
+    PersonnelHistoryEntry, DEFAULT_REHIRE_POSITION_NAME, DEFAULT_REHIRE_ROLE,
 };
 use crate::state::AppState;
 
@@ -32,6 +33,12 @@ pub struct PromoteUserReq {
     pub target_discord_id: String,
     pub role: String,
     pub position_id: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RehireUserReq {
+    pub target_discord_id: String,
     pub reason: Option<String>,
 }
 
@@ -116,7 +123,10 @@ async fn validate_optional_position(
 async fn transition_user_to_active_staff(
     st: &AppState,
     admin: &AuthUser,
-    payload: PromoteUserReq,
+    target_discord_id: &str,
+    new_role: &str,
+    new_position: (Option<String>, Option<String>),
+    reason: Option<&str>,
     expected_existing_role: &str,
     history_event: &str,
     audit_action: &str,
@@ -128,11 +138,11 @@ async fn transition_user_to_active_staff(
         return Err(AppError::Forbidden);
     }
 
-    let target_id = payload.target_discord_id.trim();
+    let target_id = target_discord_id.trim();
     if target_id.is_empty() {
         return Err(AppError::BadRequest("กรุณาระบุ Discord ID ของบุคลากร".into()));
     }
-    let new_role = normalize_role(&payload.role);
+    let new_role = normalize_role(new_role);
 
     let rows: Vec<TargetUserRow> = st
         .db
@@ -150,8 +160,7 @@ async fn transition_user_to_active_staff(
     let existing_role = normalize_role(existing.role.as_deref().unwrap_or(""));
     can_promote_to_active_staff(&admin.role, &existing_role, expected_existing_role, &new_role)?;
 
-    let (new_position_id, new_position_name) =
-        validate_optional_position(st, payload.position_id.as_deref()).await?;
+    let (new_position_id, new_position_name) = new_position;
 
     st.db
         .update(
@@ -173,11 +182,7 @@ async fn transition_user_to_active_staff(
         None
     };
 
-    let clean_reason = payload
-        .reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let clean_reason = reason.map(str::trim).filter(|s| !s.is_empty());
 
     record_history(
         &st.db,
@@ -236,10 +241,14 @@ pub async fn approve_user(
     user: AuthUser,
     Json(payload): Json<PromoteUserReq>,
 ) -> ApiResult<()> {
+    let resolved_position = validate_optional_position(&st, payload.position_id.as_deref()).await?;
     transition_user_to_active_staff(
         &st,
         &user,
-        payload,
+        &payload.target_discord_id,
+        &payload.role,
+        resolved_position,
+        payload.reason.as_deref(),
         "user",
         "approved",
         "USER_APPROVE",
@@ -253,18 +262,22 @@ pub async fn approve_user(
 pub async fn rehire_user(
     State(st): State<Arc<AppState>>,
     user: AuthUser,
-    Json(payload): Json<PromoteUserReq>,
+    Json(payload): Json<RehireUserReq>,
 ) -> ApiResult<()> {
+    let (pos_id, pos_name) = resolve_position_by_name(&st.db, DEFAULT_REHIRE_POSITION_NAME).await?;
     transition_user_to_active_staff(
         &st,
         &user,
-        payload,
+        &payload.target_discord_id,
+        DEFAULT_REHIRE_ROLE,
+        (Some(pos_id), Some(pos_name)),
+        payload.reason.as_deref(),
         "resigned",
         "rehired",
         "USER_REHIRE",
         "อนุมัติรับกลับเข้าทำงานแล้ว",
-        "คำขอรับกลับเข้าทำงานของคุณได้รับการอนุมัติแล้ว ยินดีต้อนรับกลับมาปฏิบัติงานครับ",
-        "รับบุคลากรกลับเข้าทำงานเรียบร้อยแล้ว",
+        "คำขอรับกลับเข้าทำงานของคุณได้รับการอนุมัติในตำแหน่งนักเรียนแพทย์แล้ว ยินดีต้อนรับกลับมาปฏิบัติงานครับ",
+        "รับบุคลากรกลับเข้าทำงานในตำแหน่งนักเรียนแพทย์เรียบร้อยแล้ว",
     )
     .await
 }

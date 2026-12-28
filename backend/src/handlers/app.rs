@@ -10,6 +10,7 @@ use crate::db::eq;
 use crate::duty_logic::ts;
 use crate::error::{ok, ok_with, ApiResult, AppError};
 use crate::services::audit;
+use crate::services::discord::notify_personnel_event;
 use crate::services::personnel_history::{
     notify_admins, record_history, PersonnelHistoryEntry,
 };
@@ -152,9 +153,16 @@ pub async fn register_profile(
         "มีผู้สมัครบุคลากรใหม่รออนุมัติ",
         &format!("{ic_name} ลงทะเบียนเข้ามาใหม่และรอการอนุมัติสิทธิ์"),
         "new_registration",
-        "/personnel",
+        "/personnel?tab=user",
     )
     .await;
+
+    notify_personnel_event(
+        Arc::clone(&st),
+        "🆕 มีผู้สมัครบุคลากรใหม่รออนุมัติ".into(),
+        format!("**ชื่อ IC:** {ic_name} (<@{}>)\n**เบอร์โทร:** {ic_phone}\n**สถานะ:** รอแอดมินอนุมัติสิทธิ์", discord.discord_id),
+        15844367,
+    );
 
     audit::log_action(
         &st.db,
@@ -248,9 +256,16 @@ pub async fn request_rehire(
         "คำขอขอกลับเข้าทำงานใหม่",
         &format!("{ic_name} ส่งคำขอขอกลับเข้าทำงาน: {reason}"),
         "rehire_request",
-        "/personnel",
+        "/personnel?tab=rehire_pending",
     )
     .await;
+
+    notify_personnel_event(
+        Arc::clone(&st),
+        "🔄 มีคำขอขอกลับเข้าทำงานใหม่".into(),
+        format!("**ผู้ยื่นคำขอ:** {ic_name} (<@{}>)\n**เหตุผล:** {reason}\n**สถานะ:** รอแอดมินพิจารณา", discord.discord_id),
+        1752220,
+    );
 
     audit::log_action(
         &st.db,

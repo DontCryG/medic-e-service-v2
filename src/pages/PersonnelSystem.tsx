@@ -1,4 +1,5 @@
-import { useState, useMemo, lazy, Suspense } from 'react';
+import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { showConfirmDialog, showToastSuccess, showToastError } from '@/utils/alert';
@@ -13,9 +14,18 @@ const EditPersonnelModal = lazy(() => import('./PersonnelSystem/components/EditP
 const AddDutyModal = lazy(() => import('./PersonnelSystem/components/AddDutyModal'));
 const ApproveRehireModal = lazy(() => import('./PersonnelSystem/components/ApproveRehireModal'));
 const PersonnelHistoryModal = lazy(() => import('./PersonnelSystem/components/PersonnelHistoryModal'));
-import { useUsers } from '../hooks/useUsers';
+import { useUsers, isPendingRegistration, isPendingRehire } from '../hooks/useUsers';
 import { usePositions } from '../hooks/usePositions';
 import { useDebounce } from '../hooks/useDebounce';
+
+const VALID_PERSONNEL_TABS = new Set([
+  'all',
+  'admin',
+  'medic',
+  'user',
+  'rehire_pending',
+  'resigned',
+]);
 
 export interface PersonnelSystemProps {
   profile: any;
@@ -23,6 +33,8 @@ export interface PersonnelSystemProps {
 
 export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
 
   const { data: usersData, isLoading: loadingUsers } = useUsers();
   const { data: positionsData, isLoading: loadingPositions } = usePositions();
@@ -30,7 +42,28 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
   const loading = loadingUsers || loadingPositions;
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
-  const [filterRole, setFilterRole] = useState('all');
+  const [filterRole, setFilterRole] = useState(() =>
+    tabParam && VALID_PERSONNEL_TABS.has(tabParam) ? tabParam : 'all'
+  );
+
+  useEffect(() => {
+    if (tabParam && VALID_PERSONNEL_TABS.has(tabParam)) {
+      setFilterRole(tabParam);
+    } else if (!tabParam) {
+      setFilterRole('all');
+    }
+  }, [tabParam]);
+
+  const handleFilterRoleChange = (nextRole: string) => {
+    setFilterRole(nextRole);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextRole && nextRole !== 'all') {
+      nextParams.set('tab', nextRole);
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // Modal states
   const [editingUser, setEditingUser] = useState<any>(null);
@@ -49,9 +82,9 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
 
-    const pendingNew = sortedData.filter((u) => u.role === 'user');
+    const pendingNew = sortedData.filter(isPendingRegistration);
     const pendingRet = sortedData
-      .filter((u) => u.role === 'resigned' && Boolean(u.rehire_requested_at))
+      .filter(isPendingRehire)
       .sort(
         (a, b) =>
           new Date(b.rehire_requested_at || 0).getTime() -
@@ -179,7 +212,7 @@ export default function PersonnelSystem({ profile }: PersonnelSystemProps) {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         filterRole={filterRole}
-        setFilterRole={setFilterRole}
+        setFilterRole={handleFilterRoleChange}
         onApproveClick={(u) => setApprovalModal({ mode: 'approve', user: u })}
         onRejectRegistration={handleRejectRegistration}
         onRehireClick={(u) => setApprovalModal({ mode: 'rehire', user: u })}

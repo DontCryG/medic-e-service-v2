@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useLiveUsers, useCurrentSession } from './DutySystem/hooks/useDutyQueries';
 import { useAppConfig } from '@/hooks/useAppConfig';
+import { usePendingPersonnelCounts } from '@/hooks/useUsers';
 import { toSafeHttpUrl } from '@/utils/sanitize';
 
 interface ServiceCardProps {
@@ -84,6 +85,7 @@ export default function Dashboard() {
   const isConnected = useRealtimeStore((s) => s.isConnected);
   const isAdmin = checkIsAdmin(profile?.role);
   const { config } = useAppConfig();
+  const { pendingNewCount, pendingRehireCount, totalPendingCount } = usePendingPersonnelCounts(isAdmin);
 
   // Live ops data
   const { data: liveUsers = [] } = useLiveUsers();
@@ -161,6 +163,45 @@ export default function Dashboard() {
               <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 px-1.5 py-0.2 rounded border border-purple-200">ประกาศด่วน</span>
               <span className="text-xs font-semibold text-slate-900">{config.announcement_banner}</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Personnel Approvals Banner (Admin Only) */}
+      {isAdmin && totalPendingCount > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 border border-amber-200/60 flex items-center justify-center shrink-0">
+              <Users size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-amber-950">
+                มีคำขอบุคลากรที่รอดำเนินการ ({totalPendingCount} รายการ)
+              </div>
+              <div className="text-[11px] text-amber-800/90 mt-0.5">
+                {pendingNewCount > 0 && `ผู้สมัครบุคลากรใหม่ ${pendingNewCount} รายการ`}
+                {pendingNewCount > 0 && pendingRehireCount > 0 && ' • '}
+                {pendingRehireCount > 0 && `คำขอรับกลับเข้าทำงาน ${pendingRehireCount} รายการ`}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {pendingNewCount > 0 && (
+              <Link
+                to="/personnel?tab=user"
+                className="no-underline px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100/70 text-amber-900 border border-amber-300/80 text-xs font-semibold transition-colors"
+              >
+                ตรวจผู้สมัครใหม่ ({pendingNewCount})
+              </Link>
+            )}
+            {pendingRehireCount > 0 && (
+              <Link
+                to="/personnel?tab=rehire_pending"
+                className="no-underline px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white border border-amber-600 text-xs font-semibold transition-colors"
+              >
+                ตรวจคำขอรับกลับ ({pendingRehireCount})
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -323,6 +364,7 @@ export default function Dashboard() {
               title="ระบบจัดการบุคลากร"
               description="ทะเบียนประวัติแพทย์ ปรับตำแหน่งหน้าที่ กำหนดสิทธิ์ และเพิ่มเวลาเวร"
               path="/personnel"
+              badge={totalPendingCount > 0 ? `${totalPendingCount} รอดำเนินการ` : undefined}
             />
             <ServiceCard
               theme="amber"

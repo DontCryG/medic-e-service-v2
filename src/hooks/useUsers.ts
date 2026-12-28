@@ -6,7 +6,18 @@ export function useUsersRealtime() {
   // Realtime changes are multiplexed globally by useAppRealtime
 }
 
-export const useUsers = () => {
+export function isPendingRegistration(userItem: { role?: string | null }): boolean {
+  return userItem.role === 'user';
+}
+
+export function isPendingRehire(userItem: {
+  role?: string | null;
+  rehire_requested_at?: string | null;
+}): boolean {
+  return userItem.role === 'resigned' && Boolean(userItem.rehire_requested_at);
+}
+
+export const useUsers = (options?: { enabled?: boolean }) => {
   const { user } = useAuthStore();
   
   return useQuery({
@@ -29,8 +40,21 @@ export const useUsers = () => {
       
       return { raw: fetchedData, map };
     },
-    enabled: !!user,
+    enabled: !!user && (options?.enabled ?? true),
     staleTime: 30 * 1000, 
     gcTime: 10 * 60 * 1000,
   });
 };
+
+export function usePendingPersonnelCounts(enabled: boolean) {
+  const { data } = useUsers({ enabled });
+  const raw = data?.raw ?? [];
+  const pendingNewCount = enabled ? raw.filter(isPendingRegistration).length : 0;
+  const pendingRehireCount = enabled ? raw.filter(isPendingRehire).length : 0;
+
+  return {
+    pendingNewCount,
+    pendingRehireCount,
+    totalPendingCount: pendingNewCount + pendingRehireCount,
+  };
+}

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ClipboardList, Users, PlusCircle, Search, CalendarDays } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import { isAdmin } from '@/utils/permissions';
@@ -13,12 +14,36 @@ export interface LeaveSystemProps {
 }
 
 export default function LeaveSystem({ profile }: LeaveSystemProps) {
-  const [activeTab, setActiveTab] = useState<'my_leaves' | 'manage_leaves'>('my_leaves');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const isManager = isAdmin(profile?.role);
+
+  const [activeTab, setActiveTab] = useState<'my_leaves' | 'manage_leaves'>(() =>
+    isManager && tabParam === 'manage' ? 'manage_leaves' : 'my_leaves'
+  );
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
 
-  const isManager = isAdmin(profile?.role);
+  useEffect(() => {
+    if (tabParam === 'manage' && isManager) {
+      setActiveTab('manage_leaves');
+      setStatusFilter('pending');
+    } else if (tabParam === 'my') {
+      setActiveTab('my_leaves');
+    }
+  }, [tabParam, isManager]);
+
+  const handleTabChange = (nextTab: 'my_leaves' | 'manage_leaves') => {
+    setActiveTab(nextTab);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'manage_leaves') {
+      nextParams.set('tab', 'manage');
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // Queries
   const { data: myLeavesData = [], isLoading: loadingMyLeaves } = useMyLeaves(profile?.discord_id);
@@ -58,7 +83,7 @@ export default function LeaveSystem({ profile }: LeaveSystemProps) {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="flex bg-slate-100 p-1 rounded-lg w-full sm:w-fit overflow-x-auto max-w-full border border-slate-200/80">
           <button
-            onClick={() => setActiveTab('my_leaves')}
+            onClick={() => handleTabChange('my_leaves')}
             className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer border-none transition-colors whitespace-nowrap ${
               activeTab === 'my_leaves'
                 ? 'bg-white text-purple-700 shadow-2xs'
@@ -71,7 +96,7 @@ export default function LeaveSystem({ profile }: LeaveSystemProps) {
           
           {isManager && (
             <button
-              onClick={() => setActiveTab('manage_leaves')}
+              onClick={() => handleTabChange('manage_leaves')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-1.5 rounded-md text-xs font-semibold cursor-pointer border-none transition-colors whitespace-nowrap ${
                 activeTab === 'manage_leaves'
                   ? 'bg-white text-purple-700 shadow-2xs'

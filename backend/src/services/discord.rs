@@ -165,3 +165,12 @@ pub fn notify_leave_event(st: Arc<AppState>, title: String, description: String,
         post_embed(&st, &webhook, &title, description, color, "leave").await;
     });
 }
+
+pub fn notify_personnel_event(st: Arc<AppState>, title: String, description: String, color: u32) {
+    let Some(webhook) = active_webhook(&st) else {
+        return;
+    };
+    tokio::spawn(async move {
+        post_embed(&st, &webhook, &title, description, color, "personnel").await;
+    });
+}

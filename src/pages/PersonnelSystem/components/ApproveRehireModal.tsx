@@ -61,18 +61,21 @@ export default function ApproveRehireModal({
   const onSubmit = async (data: ApproveRehireValues) => {
     setIsSaving(true);
     try {
-      const payload = {
-        target_discord_id: user.discord_id,
-        role: data.role,
-        position_id: data.position_id || null,
-        reason: data.reason?.trim() || null,
-      };
+      const reason = data.reason?.trim() || null;
       if (isRehire) {
-        await api.admin.rehireUser(payload);
+        await api.admin.rehireUser({
+          target_discord_id: user.discord_id,
+          reason,
+        });
         invalidateAfterRehire(queryClient, user.discord_id);
-        showToastSuccess('รับบุคลากรกลับเข้าทำงานและรีเซ็ตประวัติงานเดิมสำเร็จ');
+        showToastSuccess('รับบุคลากรกลับเข้าทำงาน (Medic / นักเรียนแพทย์) และรีเซ็ตประวัติเดิมสำเร็จ');
       } else {
-        await api.admin.approveUser(payload);
+        await api.admin.approveUser({
+          target_discord_id: user.discord_id,
+          role: data.role,
+          position_id: data.position_id || null,
+          reason,
+        });
         queryClient.invalidateQueries({ queryKey: ['users'] });
         queryClient.invalidateQueries({ queryKey: ['personnel_history', user.discord_id] });
         showToastSuccess('อนุมัติผู้สมัครบุคลากรใหม่สำเร็จ');
@@ -152,45 +155,66 @@ export default function ApproveRehireModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit(onSubmit)} className="p-5 flex flex-col gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              บทบาทที่อนุมัติ (Role) <span className="text-rose-500">*</span>
-            </label>
-            <Controller
-              name="role"
-              control={control}
-              render={({ field }) => (
-                <SmartSelect
-                  value={field.value}
-                  onChange={field.onChange}
-                  options={ACTIVE_STAFF_ROLE_OPTIONS}
+          {isRehire ? (
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+                <UserCheck size={14} className="text-emerald-600 shrink-0" />
+                <span>กำหนดสิทธิ์และตำแหน่งเริ่มต้นอัตโนมัติ</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg bg-white/90 border border-emerald-200/60 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-400">บทบาท (Role)</div>
+                  <div className="text-xs font-bold text-slate-800 mt-0.5">Medic (เจ้าหน้าที่แพทย์)</div>
+                </div>
+                <div className="rounded-lg bg-white/90 border border-emerald-200/60 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-400">ตำแหน่ง (Position)</div>
+                  <div className="text-xs font-bold text-slate-800 mt-0.5">นักเรียนแพทย์</div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  บทบาทที่อนุมัติ (Role) <span className="text-rose-500">*</span>
+                </label>
+                <Controller
+                  name="role"
+                  control={control}
+                  render={({ field }) => (
+                    <SmartSelect
+                      value={field.value}
+                      onChange={field.onChange}
+                      options={ACTIVE_STAFF_ROLE_OPTIONS}
+                    />
+                  )}
                 />
-              )}
-            />
-            {errors.role && (
-              <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.role.message}</span>
-            )}
-          </div>
+                {errors.role && (
+                  <span className="text-rose-500 text-xs mt-1 block font-medium">{errors.role.message}</span>
+                )}
+              </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">ตำแหน่ง (Position)</label>
-            <Controller
-              name="position_id"
-              control={control}
-              render={({ field }) => (
-                <SmartSelect
-                  value={field.value || ''}
-                  onChange={field.onChange}
-                  searchable={true}
-                  placeholder="เลือกตำแหน่ง..."
-                  options={availablePositions.map((pos) => ({
-                    value: pos.id,
-                    label: pos.name,
-                  }))}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">ตำแหน่ง (Position)</label>
+                <Controller
+                  name="position_id"
+                  control={control}
+                  render={({ field }) => (
+                    <SmartSelect
+                      value={field.value || ''}
+                      onChange={field.onChange}
+                      searchable={true}
+                      placeholder="เลือกตำแหน่ง..."
+                      options={availablePositions.map((pos) => ({
+                        value: pos.id,
+                        label: pos.name,
+                      }))}
+                    />
+                  )}
                 />
-              )}
-            />
-          </div>
+              </div>
+            </>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">

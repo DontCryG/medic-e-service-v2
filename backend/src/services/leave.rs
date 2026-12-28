@@ -109,7 +109,7 @@ pub async fn submit_leave(
         "ใบลาใหม่ (รออนุมัติ)",
         &format!("คุณ {user_name} ยื่นใบลา{leave_label} เหตุผล: {reason}"),
         "leave_request",
-        "/leave",
+        "/leave?tab=manage",
     )
     .await;
 

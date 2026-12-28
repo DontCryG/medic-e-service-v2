@@ -5,12 +5,17 @@ import type { AppNotification } from '@/hooks/useNotifications';
 import { formatDistanceToNow } from 'date-fns';
 import { th } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '@/store/authStore';
+import { isAdmin } from '@/utils/permissions';
+import { resolveNotificationTarget } from '@/utils/notificationLinks';
 
 export default function NotificationBell() {
   const { notifications, unreadCount, markAsRead, markAllAsRead, deleteNotification, deleteAllNotifications } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const isUserAdmin = isAdmin(user?.role);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -24,8 +29,9 @@ export default function NotificationBell() {
 
   const handleNotificationClick = (n: AppNotification) => {
     if (!n.is_read) markAsRead(n.id);
-    if (n.link) {
-      navigate(n.link);
+    const target = resolveNotificationTarget(n, isUserAdmin);
+    if (target) {
+      navigate(target);
       setIsOpen(false);
     }
   };

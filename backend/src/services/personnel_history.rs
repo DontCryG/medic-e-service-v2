@@ -7,8 +7,17 @@ use crate::db::{eq, Db};
 use crate::duty_logic::ts;
 use crate::error::AppError;
 
+pub const DEFAULT_REHIRE_ROLE: &str = "medic";
+pub const DEFAULT_REHIRE_POSITION_NAME: &str = "นักเรียนแพทย์";
+
 #[derive(Deserialize)]
 struct PositionNameRow {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct PositionIdNameRow {
+    id: String,
     name: String,
 }
 
@@ -39,6 +48,32 @@ pub async fn resolve_position_name(db: &Db, position_id: Option<&str>) -> Option
         .await
         .ok()?;
     rows.into_iter().next().map(|r| r.name)
+}
+
+pub fn match_position_by_name(
+    positions: &[(String, String)],
+    target_name: &str,
+) -> Option<(String, String)> {
+    let target = target_name.trim().to_lowercase();
+    positions
+        .iter()
+        .find(|(_, name)| name.trim().to_lowercase() == target)
+        .map(|(id, name)| (id.clone(), name.clone()))
+}
+
+pub async fn resolve_position_by_name(
+    db: &Db,
+    target_name: &str,
+) -> Result<(String, String), AppError> {
+    let rows: Vec<PositionIdNameRow> = db
+        .select("positions", &[("select", "id,name".into())])
+        .await?;
+    let pairs: Vec<(String, String)> = rows.into_iter().map(|r| (r.id, r.name)).collect();
+    match_position_by_name(&pairs, target_name).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "ไม่พบตำแหน่ง '{target_name}' ในระบบ กรุณาเพิ่มตำแหน่งนี้ในหน้าตั้งค่าระบบก่อน"
+        ))
+    })
 }
 
 pub async fn record_history(db: &Db, entry: PersonnelHistoryEntry<'_>) -> Result<(), AppError> {
@@ -252,5 +287,18 @@ mod tests {
         assert!(!should_reset_on_transition(Some("resigned")));
         assert!(!should_reset_on_transition(Some("role_changed")));
         assert!(!should_reset_on_transition(None));
+    }
+
+    #[test]
+    fn match_position_by_name_matches_trimmed_name() {
+        let positions = vec![
+            ("id-1".into(), "แพทย์".into()),
+            ("id-2".into(), " นักเรียนแพทย์ ".into()),
+        ];
+        assert_eq!(
+            match_position_by_name(&positions, "นักเรียนแพทย์"),
+            Some(("id-2".into(), " นักเรียนแพทย์ ".into()))
+        );
+        assert_eq!(match_position_by_name(&positions, "ไม่มี"), None);
     }
 }

@@ -237,8 +237,6 @@ export const api = {
 
     rehireUser: async (payload: {
       target_discord_id: string;
-      role: string;
-      position_id?: string | null;
       reason?: string | null;
     }) => {
       return request('/api/admin/user/rehire', {

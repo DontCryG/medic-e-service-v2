@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { playNotificationSound } from '@/utils/sound';
+import { showToastInfo } from '@/utils/alert';
 import { isAdmin as checkIsAdmin } from '@/utils/permissions';
 
 export interface AppNotification {
@@ -46,13 +47,14 @@ export function useNotifications() {
 
   useEffect(() => {
     if (notifications.length > 0) {
-      const topId = notifications[0].id;
-      if (latestNotifId !== null && topId !== latestNotifId) {
-        if (!notifications[0].is_read) {
+      const topNotif = notifications[0];
+      if (latestNotifId !== null && topNotif.id !== latestNotifId) {
+        if (!topNotif.is_read) {
           playNotificationSound();
+          showToastInfo(topNotif.title, topNotif.message);
         }
       }
-      setLatestNotifId(topId);
+      setLatestNotifId(topNotif.id);
     }
   }, [notifications, latestNotifId]);
 

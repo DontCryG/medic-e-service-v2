@@ -68,3 +68,6 @@ export const showToastSuccess = (title: string) =>
 
 export const showToastError = (title: string) =>
   toastSwal.fire({ icon: 'error', title });
+
+export const showToastInfo = (title: string, text?: string) =>
+  toastSwal.fire({ icon: 'info', title, text, timer: 4500 });
